@@ -29,3 +29,23 @@ agent (via OpenRouter) --MCP /mcp--> Go backend --> connector adapters
 - Machine and process supervision (systemd units or compose) next to Home Assistant.
 - Secret storage on that machine.
 - Which actions the owner promotes to unattended first.
+
+## Resource budget (target host: 4 cores, 3.7 GB RAM shared with Home Assistant)
+
+Measured idle `kbase-server` (before -> after capping LadybugDB):
+
+| | Before | After |
+|---|---|---|
+| RSS | 124 MB | 79 MB |
+| Virtual size | 8.6 TB | 4.3 GB |
+| Threads | 18 | 10 |
+
+LadybugDB defaults claim 80% of system RAM and reserve an 8 TB mmap, which can fail on hosts with strict overcommit. Limits are now set in `internal/config` and passed to `graph.NewStoreWithOptions`:
+
+| Variable | Default |
+|---|---|
+| `KBASE_GRAPH_BUFFER_MB` | 128 |
+| `KBASE_GRAPH_MAX_THREADS` | 2 |
+| `KBASE_GRAPH_MAX_DB_MB` | 2048 |
+
+Also set `GOMEMLIMIT` (for example `256MiB`) and a service memory cap (`MemoryMax=` in systemd) so the Go heap and cgo allocations stay bounded. `kbase-server` refuses to start with the default or empty `KBASE_AGENT_TOKEN` unless `APP_ENV=local`.

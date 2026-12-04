@@ -14,9 +14,45 @@ type Store struct {
 	db *lb.Database
 }
 
+// Options bound LadybugDB's resource use. Zero fields fall back to
+// DefaultOptions.
+type Options struct {
+	BufferPoolBytes uint64
+	MaxThreads      uint64
+	MaxDBBytes      uint64
+}
+
+// DefaultOptions are sized for a small host (about 4GB RAM shared with other
+// services). LadybugDB's own defaults claim 80% of system memory.
+func DefaultOptions() Options {
+	return Options{BufferPoolBytes: 128 << 20, MaxThreads: 2, MaxDBBytes: 2 << 30}
+}
+
+func systemConfig(o Options) lb.SystemConfig {
+	d := DefaultOptions()
+	if o.BufferPoolBytes == 0 {
+		o.BufferPoolBytes = d.BufferPoolBytes
+	}
+	if o.MaxThreads == 0 {
+		o.MaxThreads = d.MaxThreads
+	}
+	if o.MaxDBBytes == 0 {
+		o.MaxDBBytes = d.MaxDBBytes
+	}
+	cfg := lb.DefaultSystemConfig()
+	cfg.BufferPoolSize = o.BufferPoolBytes
+	cfg.MaxNumThreads = o.MaxThreads
+	cfg.MaxDbSize = o.MaxDBBytes
+	return cfg
+}
+
+// NewStore opens the graph with lean default limits.
 func NewStore(path string) (*Store, error) {
-	// Initialize the database (on-disk)
-	db, err := lb.OpenDatabase(path, lb.DefaultSystemConfig())
+	return NewStoreWithOptions(path, DefaultOptions())
+}
+
+func NewStoreWithOptions(path string, opts Options) (*Store, error) {
+	db, err := lb.OpenDatabase(path, systemConfig(opts))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open ladybugdb: %w", err)
 	}
