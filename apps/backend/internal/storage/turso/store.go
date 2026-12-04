@@ -252,8 +252,6 @@ func (r *identityRepo) AddTeamMember(ctx context.Context, m *domain.TeamMember) 
 		m.TeamID, m.ActorID, m.Role, m.CreatedAt.Format(time.RFC3339),
 	)
 	return err
-func (r *identityRepo) ListTeams(ctx context.Context, limit int) ([]*domain.Team, error) {
-...
 }
 
 func (r *identityRepo) ListOrganizations(ctx context.Context, limit int) ([]*domain.Organization, error) {
@@ -277,6 +275,7 @@ func (r *identityRepo) ListOrganizations(ctx context.Context, limit int) ([]*dom
 	return results, nil
 }
 
+func (r *identityRepo) ListTeams(ctx context.Context, limit int) ([]*domain.Team, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT id, org_id, name, metadata_json, created_at FROM teams ORDER BY name ASC LIMIT ?", limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list teams: %w", err)

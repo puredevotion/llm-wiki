@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"llm-wiki/apps/backend/internal/config"
 	"llm-wiki/apps/backend/internal/domain"
@@ -78,6 +79,10 @@ func (m *mockActorRepo) List(ctx context.Context, limit int) ([]*domain.Actor, e
 type mockIdentityRepo struct{}
 
 func (m *mockIdentityRepo) SaveTeam(ctx context.Context, team *domain.Team) error { return nil }
+func (m *mockIdentityRepo) ListOrganizations(ctx context.Context, limit int) ([]*domain.Organization, error) {
+	return nil, nil
+}
+
 func (m *mockIdentityRepo) SaveOrganization(ctx context.Context, org *domain.Organization) error {
 	return nil
 }
@@ -89,6 +94,16 @@ func (m *mockIdentityRepo) FindTeamByName(ctx context.Context, name string) (*do
 }
 func (m *mockIdentityRepo) ListTeams(ctx context.Context, limit int) ([]*domain.Team, error) {
 	return []*domain.Team{}, nil
+}
+
+type mockTimelineRepo struct{}
+
+func (m *mockTimelineRepo) Save(ctx context.Context, e *domain.Event) error { return nil }
+func (m *mockTimelineRepo) FindByID(ctx context.Context, id string) (*domain.Event, error) {
+	return nil, nil
+}
+func (m *mockTimelineRepo) Fetch(ctx context.Context, startsAt, endsAt *time.Time, limit int) ([]*domain.Event, error) {
+	return nil, nil
 }
 
 type mockGraphRepo struct{}
@@ -123,7 +138,7 @@ func (m *mockEmbeddingsClient) BatchGenerate(ctx context.Context, texts []string
 
 func TestHealthEndpoint(t *testing.T) {
 	server, _, _, _ := setupServer()
-	
+
 	t.Run("Valid GET", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		res := httptest.NewRecorder()
@@ -229,11 +244,11 @@ func TestRequestLogger(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	
+
 	logged := requestLogger(logger, handler)
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	res := httptest.NewRecorder()
-	
+
 	logged.ServeHTTP(res, req)
 	if res.Code != http.StatusOK {
 		t.Error("request logger failed to pass through request")
@@ -250,13 +265,13 @@ func setupServer() (*Server, *mockOpRepo, *mockZettelSearchRepo, *services.SyncS
 	graphRepo := &mockGraphRepo{}
 	vRepo := &mockVectorRepo{}
 	embeds := &mockEmbeddingsClient{}
-	
-	syncSvc := services.NewSyncService(opRepo, zettelRepo, topicRepo, vRepo, embeds)
+
+	syncSvc := services.NewSyncService(opRepo, zettelRepo, topicRepo, vRepo, &mockTimelineRepo{}, actorRepo, identityRepo, embeds)
 	idSvc := services.NewIdentityService(actorRepo, identityRepo, graphRepo, opRepo)
 	searchSvc := services.NewSearchService(zettelRepo, vRepo, embeds)
 	timeSvc := services.NewTimelineService(nil, graphRepo, opRepo)
 	graphSvc := services.NewGraphService(graphRepo)
-	
+
 	return NewServer(config.Config{HTTPAddr: ":0"}, logger, nil, searchSvc, syncSvc, idSvc, timeSvc, graphSvc), opRepo, zettelRepo, syncSvc
 }
 

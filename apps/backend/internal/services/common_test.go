@@ -126,6 +126,10 @@ func (m *mockIdentityRepo) SaveTeam(ctx context.Context, team *domain.Team) erro
 	m.teams[team.ID] = team
 	return nil
 }
+func (m *mockIdentityRepo) ListOrganizations(ctx context.Context, limit int) ([]*domain.Organization, error) {
+	return nil, nil
+}
+
 func (m *mockIdentityRepo) SaveOrganization(ctx context.Context, org *domain.Organization) error {
 	return nil
 }
