@@ -38,7 +38,7 @@ func registerTimelineTools(server *mcpsdk.Server, logger *slog.Logger, timeSvc *
 
 func timelineToolHandler(logger *slog.Logger, timeSvc *services.TimelineService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, TimelineInput) (*mcpsdk.CallToolResult, TimelineOutput, error) {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest, input TimelineInput) (*mcpsdk.CallToolResult, TimelineOutput, error) {
-		if input.Token != agentToken {
+		if !tokenValid(input.Token, agentToken) {
 			return nil, TimelineOutput{}, fmt.Errorf("unauthorized: invalid agent token")
 		}
 
