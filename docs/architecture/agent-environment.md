@@ -30,7 +30,7 @@ agent (via OpenRouter) --MCP /mcp--> Go backend --> connector adapters
 - Secret storage on that machine.
 - Which actions the owner promotes to unattended first.
 
-## Resource budget (target host: 4 cores, 3.7 GB RAM shared with Home Assistant)
+## Resource budget (k3s pod; limits kept small so the stack also fits smaller hosts)
 
 Measured idle `kbase-server` (before -> after capping LadybugDB):
 

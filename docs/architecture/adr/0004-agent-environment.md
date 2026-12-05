@@ -11,7 +11,7 @@ The owner wants autonomous agents that read and write Gmail (Google Workspace, t
 ## Decisions
 
 1. **Single gateway.** All connectors sit behind the Go backend. Agents reach them only through MCP tools (`/mcp`). MCP handlers call services; services call connector adapters. No agent holds provider credentials.
-2. **Deployment.** The backend, scheduler, and bridge run on a machine on the same LAN as Home Assistant. Inference uses OpenRouter (HTTPS egress only; API key from environment).
+2. **Deployment.** The backend, scheduler, and bridge run as workloads on the homelab k3s cluster (blue/green nodes), packaged as OCI images in the Zot registry and delivered through ArgoCD. They reach Home Assistant over the LAN. (An earlier draft placed them on the HA host itself; that host has 3.7 GB RAM shared with Home Assistant.) Inference uses OpenRouter (HTTPS egress only; API key from environment).
 3. **WhatsApp.** Baileys-based bridge, run as a sidecar process on a secondary number if possible. Unofficial: ban risk is accepted by the owner. The backend talks to the bridge over localhost HTTP only.
 4. **Autonomy.** Tiered policy per agent, per connector, per action: `allow`, `approve` (queued for human approval), `deny`. Defaults: reads `allow`; drafts `allow`; outbound email/WhatsApp `approve` until the owner promotes specific rules (for example, replies to an allowlisted contact).
 5. **Home Assistant writes.** Agents write config directly (automations, scripts, packages, dashboards). Mitigations: config check (`ha core check`) before reload, git-tracked config with an automatic commit per change, one-step rollback, and a hard deny list for locks, alarm, and garage entities that always requires approval.
