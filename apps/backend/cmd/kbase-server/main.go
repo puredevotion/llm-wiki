@@ -28,6 +28,9 @@ func main() {
 func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := config.FromEnv()
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -54,7 +57,11 @@ func run() error {
 	}
 
 	// 2. Initialize Graph
-	graphStore, err := graph.NewStore(cfg.GraphDBPath)
+	graphStore, err := graph.NewStoreWithOptions(cfg.GraphDBPath, graph.Options{
+		BufferPoolBytes: cfg.GraphBufferPoolBytes,
+		MaxThreads:      cfg.GraphMaxThreads,
+		MaxDBBytes:      cfg.GraphMaxDBBytes,
+	})
 	if err != nil {
 		return err
 	}

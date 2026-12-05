@@ -26,4 +26,4 @@ require (
 	golang.org/x/time v0.15.0 // indirect
 )
 
-replace github.com/LadybugDB/go-ladybug => ../../libs/go-ladybug
+replace github.com/LadybugDB/go-ladybug => ../../third_party/go-ladybug

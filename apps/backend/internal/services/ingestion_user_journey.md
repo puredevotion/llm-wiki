@@ -23,8 +23,7 @@
     *   Output: Error (400 Bad Request or MCP equivalent).
 
 4.  **Token Retrieval**:
-    *   Input: Request to `kb.get_token`.
-    *   Output: The configured agent token (for now, as per simplified requirement).
+    *   Removed. `kb.get_token` leaked the agent token to any caller; the token is now provisioned out of band via `KBASE_AGENT_TOKEN`.
 
 ## Journey 2: Participant Resolution
 **As a** system,

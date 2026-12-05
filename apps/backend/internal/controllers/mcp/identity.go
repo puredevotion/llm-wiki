@@ -48,7 +48,7 @@ func registerIdentityTools(server *mcpsdk.Server, logger *slog.Logger, idSvc *se
 
 func identityToolHandler(logger *slog.Logger, idSvc *services.IdentityService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, IdentityInput) (*mcpsdk.CallToolResult, IdentityOutput, error) {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest, input IdentityInput) (*mcpsdk.CallToolResult, IdentityOutput, error) {
-		if input.Token != agentToken {
+		if !tokenValid(input.Token, agentToken) {
 			return nil, IdentityOutput{}, fmt.Errorf("unauthorized: invalid agent token")
 		}
 

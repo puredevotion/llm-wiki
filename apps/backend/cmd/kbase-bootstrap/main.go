@@ -48,7 +48,11 @@ func run() error {
 	}
 
 	// 2. Initialize Graph
-	graphStore, err := graph.NewStore(cfg.GraphDBPath)
+	graphStore, err := graph.NewStoreWithOptions(cfg.GraphDBPath, graph.Options{
+		BufferPoolBytes: cfg.GraphBufferPoolBytes,
+		MaxThreads:      cfg.GraphMaxThreads,
+		MaxDBBytes:      cfg.GraphMaxDBBytes,
+	})
 	if err != nil {
 		return err
 	}

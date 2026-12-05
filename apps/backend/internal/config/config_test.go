@@ -41,3 +41,53 @@ func TestFromEnv(t *testing.T) {
 		// Should log and return default config
 	})
 }
+
+func TestGraphResourceDefaults(t *testing.T) {
+	for _, k := range []string{"KBASE_GRAPH_BUFFER_MB", "KBASE_GRAPH_MAX_THREADS", "KBASE_GRAPH_MAX_DB_MB"} {
+		os.Unsetenv(k)
+	}
+	os.Setenv("APP_ENV", "nonexistent")
+	cfg := FromEnv()
+	if cfg.GraphBufferPoolBytes != 128<<20 {
+		t.Errorf("buffer pool default = %d, want 128MiB", cfg.GraphBufferPoolBytes)
+	}
+	if cfg.GraphMaxThreads != 2 {
+		t.Errorf("threads default = %d, want 2", cfg.GraphMaxThreads)
+	}
+	if cfg.GraphMaxDBBytes != 2<<30 {
+		t.Errorf("max db default = %d, want 2GiB", cfg.GraphMaxDBBytes)
+	}
+}
+
+func TestGraphResourceOverrides(t *testing.T) {
+	os.Setenv("APP_ENV", "nonexistent")
+	t.Setenv("KBASE_GRAPH_BUFFER_MB", "64")
+	t.Setenv("KBASE_GRAPH_MAX_THREADS", "1")
+	t.Setenv("KBASE_GRAPH_MAX_DB_MB", "512")
+	cfg := FromEnv()
+	if cfg.GraphBufferPoolBytes != 64<<20 || cfg.GraphMaxThreads != 1 || cfg.GraphMaxDBBytes != 512<<20 {
+		t.Errorf("overrides not applied: %+v", cfg)
+	}
+	t.Setenv("KBASE_GRAPH_BUFFER_MB", "garbage")
+	if got := FromEnv().GraphBufferPoolBytes; got != 128<<20 {
+		t.Errorf("invalid value should fall back to default, got %d", got)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	cases := []struct {
+		name    string
+		cfg     Config
+		wantErr bool
+	}{
+		{"local allows default token", Config{AppEnv: "local", AgentToken: DefaultAgentToken}, false},
+		{"prod rejects default token", Config{AppEnv: "production", AgentToken: DefaultAgentToken}, true},
+		{"prod rejects empty token", Config{AppEnv: "production", AgentToken: ""}, true},
+		{"prod accepts real token", Config{AppEnv: "production", AgentToken: "a-long-random-token"}, false},
+	}
+	for _, c := range cases {
+		if err := c.cfg.Validate(); (err != nil) != c.wantErr {
+			t.Errorf("%s: err=%v wantErr=%v", c.name, err, c.wantErr)
+		}
+	}
+}

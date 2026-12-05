@@ -1,0 +1,107 @@
+name: Go
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+jobs:
+
+  build-and-test:
+    name: Build and test
+    strategy:
+      matrix:
+        runner: [macos-14, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.20'
+        
+    - uses: actions/checkout@v4
+
+    - name: Download and extract lbug library
+      run: |
+        if [ "$RUNNER_OS" == "Linux" ]; then
+          if [ "$RUNNER_ARCH" == "X64" ]; then
+            asset="liblbug-linux-x86_64.tar.gz"
+          elif [ "$RUNNER_ARCH" == "ARM64" ]; then
+            asset="liblbug-linux-aarch64.tar.gz"
+          fi
+          os="linux"
+          libname="liblbug.so"
+        elif [ "$RUNNER_OS" == "macOS" ]; then
+          asset="liblbug-osx-universal.tar.gz"
+          os="osx"
+          libname="liblbug.dylib"
+        fi
+        curl -L -o lbug.tar.gz https://github.com/LadybugDB/ladybug/releases/latest/download/$asset
+        tar -xzf lbug.tar.gz
+        mkdir -p lib/dynamic/$os
+        mv $libname lib/dynamic/$os/
+        echo "LIBRARY_PATH=$(pwd)/lib/dynamic/$os:$LIBRARY_PATH" >> $GITHUB_ENV
+        if [ "$RUNNER_OS" == "Linux" ]; then
+          echo "LD_LIBRARY_PATH=$(pwd)/lib/dynamic/$os:$LD_LIBRARY_PATH" >> $GITHUB_ENV
+        elif [ "$RUNNER_OS" == "macOS" ]; then
+          echo "DYLD_LIBRARY_PATH=$(pwd)/lib/dynamic/$os:$DYLD_LIBRARY_PATH" >> $GITHUB_ENV
+        fi
+
+    - name: Build
+      run: go build -v
+
+    - name: Test
+      run: go test -v
+    
+    - name: Run example
+      working-directory: example
+      run: go run main.go
+
+  build-and-test-windows:
+    name: Build and test (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      GOROOT: /ucrt64/lib/go
+      GOPATH: /ucrt64
+    steps:
+    - name: Set up MSYS2
+      uses: msys2/setup-msys2@v2
+      with:
+        update: true
+        msystem: UCRT64
+        install: >-
+          curl
+          git
+          mingw-w64-ucrt-x86_64-go
+          mingw-w64-ucrt-x86_64-gcc
+          unzip
+
+    - uses: actions/checkout@v4
+      
+    - name: Download and extract lbug library
+      run: |
+        asset="liblbug-windows-x86_64.zip"
+        curl -L -o lbug.zip https://github.com/LadybugDB/ladybug/releases/latest/download/$asset
+        unzip -o lbug.zip
+        mkdir -p lib/dynamic/windows
+        mv lbug_shared.dll lib/dynamic/windows/
+        mv lbug_shared.lib lib/dynamic/windows/
+        echo "LIBRARY_PATH=$(pwd)/lib/dynamic/windows:$LIBRARY_PATH" >> $GITHUB_ENV
+
+    - name: Build
+      run: go build -v
+
+    - name: Test
+      run: |
+        export PATH="$(pwd)/lib/dynamic/windows:$PATH"
+        go test -v
+
+    - name: Run example
+      run: |
+        export PATH="$(pwd)/lib/dynamic/windows:$PATH"
+        cd example
+        go run main.go

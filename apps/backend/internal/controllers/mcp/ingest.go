@@ -27,29 +27,18 @@ type IngestOutput struct {
 	Status   string `json:"status"`
 }
 
-type GetTokenOutput struct {
-	Token string `json:"token"`
-}
-
 func registerIngestTool(server *mcpsdk.Server, logger *slog.Logger, ingestion *services.IngestionService, agentToken string) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.ingest_summary",
 		Description: "Ingest a summarized conversation into the knowledge base. Requires a valid agent token.",
 	}, ingestToolHandler(logger, ingestion, agentToken))
-
-	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "kb.get_token",
-		Description: "Retrieve the agent API token for the session.",
-	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, input struct{}) (*mcpsdk.CallToolResult, GetTokenOutput, error) {
-		return &mcpsdk.CallToolResult{}, GetTokenOutput{Token: agentToken}, nil
-	})
 }
 
 func ingestToolHandler(logger *slog.Logger, ingestion *services.IngestionService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, IngestInput) (*mcpsdk.CallToolResult, IngestOutput, error) {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest, input IngestInput) (*mcpsdk.CallToolResult, IngestOutput, error) {
 		// 1. Authenticate
-		if input.Token != agentToken {
-			logger.WarnContext(ctx, "unauthorized ingest attempt", "provided_token", input.Token)
+		if !tokenValid(input.Token, agentToken) {
+			logger.WarnContext(ctx, "unauthorized ingest attempt")
 			return nil, IngestOutput{}, fmt.Errorf("unauthorized: invalid agent token")
 		}
 

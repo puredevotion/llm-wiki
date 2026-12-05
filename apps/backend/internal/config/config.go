@@ -1,8 +1,10 @@
 package config
 
 import (
+	"errors"
 	"log"
 	"os"
+	"strconv"
 
 	"github.com/joho/godotenv"
 )
@@ -15,6 +17,27 @@ type Config struct {
 	TursoDSN     string
 	GraphDBPath  string
 	OpenAIAPIKey string
+
+	// Graph (LadybugDB) resource limits. Its defaults (80% of system RAM,
+	// unlimited mmap reservation) are unsafe on small hosts.
+	GraphBufferPoolBytes uint64
+	GraphMaxThreads      uint64
+	GraphMaxDBBytes      uint64
+}
+
+// DefaultAgentToken is the well-known development token. It is only accepted
+// when APP_ENV is "local".
+const DefaultAgentToken = "default-agent-token"
+
+// Validate rejects configurations that are unsafe outside local development.
+func (c Config) Validate() error {
+	if c.AppEnv == "local" {
+		return nil
+	}
+	if c.AgentToken == "" || c.AgentToken == DefaultAgentToken {
+		return errors.New("KBASE_AGENT_TOKEN must be set to a non-default value when APP_ENV is not local")
+	}
+	return nil
 }
 
 func FromEnv() Config {
@@ -39,10 +62,14 @@ func FromEnv() Config {
 	return Config{
 		AppEnv:       appEnv,
 		HTTPAddr:     envOrDefault("KBASE_HTTP_ADDR", ":8080"),
-		AgentToken:   envOrDefault("KBASE_AGENT_TOKEN", "default-agent-token"),
+		AgentToken:   envOrDefault("KBASE_AGENT_TOKEN", DefaultAgentToken),
 		TursoDSN:     envOrDefault("KBASE_TURSO_DSN", "file:kbase.db"),
 		GraphDBPath:  envOrDefault("KBASE_GRAPH_DB_PATH", "kbase_graph"),
 		OpenAIAPIKey: os.Getenv("OPENAI_API_KEY"),
+
+		GraphBufferPoolBytes: envUint("KBASE_GRAPH_BUFFER_MB", 128) << 20,
+		GraphMaxThreads:      envUint("KBASE_GRAPH_MAX_THREADS", 2),
+		GraphMaxDBBytes:      envUint("KBASE_GRAPH_MAX_DB_MB", 2048) << 20,
 	}
 }
 
@@ -52,4 +79,12 @@ func envOrDefault(key string, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+func envUint(key string, fallback uint64) uint64 {
+	v, err := strconv.ParseUint(os.Getenv(key), 10, 64)
+	if err != nil || v == 0 {
+		return fallback
+	}
+	return v
 }

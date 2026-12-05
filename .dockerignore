@@ -1,0 +1,5 @@
+third_party/go-ladybug/lib
+.git
+**/node_modules
+apps/android
+apps/web

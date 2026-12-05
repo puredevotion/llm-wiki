@@ -86,3 +86,18 @@ func TestGraphRepo(t *testing.T) {
 		}
 	})
 }
+
+func TestSystemConfigFromOptions(t *testing.T) {
+	cfg := systemConfig(Options{BufferPoolBytes: 64 << 20, MaxThreads: 1, MaxDBBytes: 1 << 30})
+	if cfg.BufferPoolSize != 64<<20 || cfg.MaxNumThreads != 1 || cfg.MaxDbSize != 1<<30 {
+		t.Errorf("options not mapped: %+v", cfg)
+	}
+	zero := systemConfig(Options{})
+	def := systemConfig(DefaultOptions())
+	if zero.BufferPoolSize != def.BufferPoolSize || zero.MaxNumThreads != def.MaxNumThreads {
+		t.Errorf("zero options must fall back to lean defaults: %+v vs %+v", zero, def)
+	}
+	if def.BufferPoolSize > 256<<20 {
+		t.Errorf("default buffer pool %d too large for a 4GB host", def.BufferPoolSize)
+	}
+}
