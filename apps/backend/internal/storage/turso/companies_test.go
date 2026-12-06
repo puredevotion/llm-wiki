@@ -98,6 +98,26 @@ func TestCompanyStoreErrorsSurface(t *testing.T) {
 	}
 }
 
+func TestSearchIndexFindsCompanies(t *testing.T) {
+	s := migratedStore(t)
+	ctx := context.Background()
+	n := domain.NormalizeCompanyName("Vonovia SE")
+	if _, _, err := s.Companies().Upsert(ctx, &domain.Company{ID: domain.CompanyID(n), Name: "Vonovia SE", NormalizedName: n,
+		Description: "German residential landlord", Aliases: []string{"Vonovia Group"}}); err != nil {
+		t.Fatal(err)
+	}
+	res := searchIDs(t, s, domain.SearchQuery{Text: "vonovia"})
+	if len(res) != 1 || res[0].Kind != domain.SearchKindCompany || res[0].ID != domain.CompanyID(n) || res[0].Title != "Vonovia SE" {
+		t.Fatalf("company hit: %+v", res)
+	}
+	if res := searchIDs(t, s, domain.SearchQuery{Text: "residential landlord", Kinds: []string{domain.SearchKindCompany}}); len(res) != 1 {
+		t.Fatalf("description hit: %+v", res)
+	}
+	if res := searchIDs(t, s, domain.SearchQuery{Text: "vonovia", Kinds: []string{domain.SearchKindEvent}}); len(res) != 0 {
+		t.Fatalf("kinds filter: %+v", res)
+	}
+}
+
 // A database created by the previous release (migrations up to 000008) with
 // timeline events keeps them when 000009 runs, accepts kind "news" and can
 // link events to companies and projects.

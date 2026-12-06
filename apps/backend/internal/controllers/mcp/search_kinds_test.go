@@ -35,6 +35,9 @@ func TestSearchToolReportsKindsAndMode(t *testing.T) {
 	if idx.got.Text != "k8s" || idx.got.Limit != 10 || len(idx.got.Kinds) != 2 {
 		t.Errorf("index query: %+v", idx.got)
 	}
+	if in, err := normalizeSearchInput(SearchInput{Query: "q", Kinds: []string{"company"}}); err != nil || in.Kinds[0] != "company" {
+		t.Errorf("company kind must be accepted: %v", err)
+	}
 	if _, err := normalizeSearchInput(SearchInput{Query: "q", Kinds: []string{"bogus"}}); err == nil {
 		t.Error("unknown kind must be rejected")
 	}

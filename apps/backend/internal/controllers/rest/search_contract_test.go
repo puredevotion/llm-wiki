@@ -55,6 +55,9 @@ func TestSearchRESTContract(t *testing.T) {
 		t.Errorf("query passed through: %+v", idx.got)
 	}
 
+	if r := serve(h, "GET", "/api/v1/search?q=x&kinds=company", testToken, ""); r.Code != http.StatusOK {
+		t.Errorf("company kind: %d", r.Code)
+	}
 	if r := serve(h, "GET", "/api/v1/search?q=x&kinds=bogus", testToken, ""); r.Code != http.StatusBadRequest {
 		t.Errorf("bad kind: %d", r.Code)
 	}

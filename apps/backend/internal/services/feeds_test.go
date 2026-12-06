@@ -39,8 +39,8 @@ func samplePayload() FeedPayload {
 		Window: FeedWindow{Start: "2026-11-30", End: "2026-12-06"},
 		Events: []FeedEvent{
 			{Title: "Rabobank finances Vonovia portfolio", OccurredAt: "2026-12-01", Summary: "EUR 500m loan.", Category: "Financing", Area: "DE",
-				Companies:  []FeedEventCompany{{Name: "Rabobank N.V.", Role: "lender"}, {Name: "Vonovia", Role: "borrower"}},
-				SourceURL:  "https://example.com/a", SourceName: "FD"},
+				Companies: []FeedEventCompany{{Name: "Rabobank N.V.", Role: "lender"}, {Name: "Vonovia", Role: "borrower"}},
+				SourceURL: "https://example.com/a", SourceName: "FD"},
 			{Title: "Segro buys logistics park", OccurredAt: "2026-12-03T09:30:00+01:00", Summary: "Deal.",
 				Companies: []FeedEventCompany{{Name: "SEGRO plc", Role: "buyer"}, {Name: "Unknown Seller BV"}}, ExternalID: "fd-123"},
 		},

@@ -105,10 +105,10 @@ func (s *Server) getSearch(w http.ResponseWriter, r *http.Request) {
 		for _, kind := range strings.Split(k, ",") {
 			kind = strings.TrimSpace(kind)
 			switch kind {
-			case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent:
+			case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent, domain.SearchKindCompany:
 				kinds = append(kinds, kind)
 			default:
-				http.Error(w, "unknown kind: use zettel, topic, source or event", http.StatusBadRequest)
+				http.Error(w, "unknown kind: use zettel, topic, source, event or company", http.StatusBadRequest)
 				return
 			}
 		}
