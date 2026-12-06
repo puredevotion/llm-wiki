@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"path/filepath"
 	"sort"
 	"testing"
 
@@ -53,6 +54,48 @@ func TestActivityGraphActionKeys(t *testing.T) {
 	}
 	if keys, _ := ag.ActionKeys(ctx, "z1", 0); len(keys) != 1 {
 		t.Fatalf("default limit: %v", keys)
+	}
+}
+
+func TestActivityGraphKeysAreDeduplicatedAndLimited(t *testing.T) {
+	store, cleanup := setupTestGraph(t)
+	defer cleanup()
+	seedActivity(t, store)
+	ctx := context.Background()
+	g := store.Graph()
+	if err := g.UpsertNode(ctx, "act_r3", "Action", map[string]any{"title": "again"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.CreateRelationship(ctx, "act_r3", "Action", "z1", "Zettel", "ON"); err != nil {
+		t.Fatal(err)
+	}
+	// r3 acts on z1 directly; r1 acts on z1 and on the source (one hop from
+	// z1 through DERIVED_FROM is not in the seed, but r1 is reachable twice).
+	keys, err := store.Activity().ActionKeys(ctx, "z1", 10)
+	if err != nil || len(keys) != 2 {
+		t.Fatalf("both actions, once each: %v %v", keys, err)
+	}
+	if keys, _ := store.Activity().ActionKeys(ctx, "z1", 1); len(keys) != 1 {
+		t.Fatalf("limit: %v", keys)
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("migrate twice: %v", err)
+	}
+}
+
+func TestActivityGraphReportsQueryErrors(t *testing.T) {
+	// A store whose schema was never created cannot answer.
+	store, err := NewStore(filepath.Join(t.TempDir(), "unmigrated"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if _, err := store.Activity().ActionKeys(ctx, "z1", 10); err == nil {
+		t.Error("ActionKeys on a missing schema must fail")
+	}
+	if _, err := store.Activity().Related(ctx, []string{"r1"}); err == nil {
+		t.Error("Related on a missing schema must fail")
 	}
 }
 
