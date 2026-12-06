@@ -39,14 +39,6 @@ type gateEnv struct {
 	operator string // token of agent with exact admin grants
 }
 
-func adminGrants() []domain.Grant {
-	var out []domain.Grant
-	for _, c := range policy.AdminCapabilities() {
-		out = append(out, domain.Grant{Pattern: c, Tier: domain.TierAllow})
-	}
-	return out
-}
-
 func newGateEnv(t *testing.T) *gateEnv {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -56,18 +48,22 @@ func newGateEnv(t *testing.T) *gateEnv {
 	gate := &Gate{Agents: services.NewAgentService(st.Agents(), "boot-token", services.WithHumanToken("owner-token")), Gateway: services.NewGatewayService(st.Approvals(), st.Audit())}
 	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "boot-token"}, logger, nil, nil, idSvc, nil, WithGate(gate)))
 	t.Cleanup(srv.Close)
-	_, token, err := gate.Agents.Create(context.Background(), "limited", []domain.Grant{
+	human, _ := gate.Agents.Authenticate(context.Background(), "owner-token")
+	_, token, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "limited", Grants: []domain.Grant{
 		{Pattern: "kb.search:read", Tier: domain.TierAllow},
 		{Pattern: "kb.identity:write", Tier: domain.TierApprove},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, op, err := gate.Agents.Create(context.Background(), "operator", adminGrants())
+	// A machine that was granted the read-only admin tools.
+	_, op, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "operator", Grants: []domain.Grant{
+		{Pattern: policy.CapApprovalsRead, Tier: domain.TierAllow},
+		{Pattern: policy.CapAuditRead, Tier: domain.TierAllow},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	human, _ := gate.Agents.Authenticate(context.Background(), "owner-token")
 	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, human: human, limited: token, operator: op}
 }
 
@@ -114,7 +110,7 @@ func TestGateRejectsUnknownAndRevokedTokens(t *testing.T) {
 			id = a.ID
 		}
 	}
-	if err := e.gate.Agents.Revoke(context.Background(), id); err != nil {
+	if err := e.gate.Agents.Revoke(context.Background(), e.human, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(),
@@ -270,48 +266,31 @@ func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 
 func TestGateAdminCapabilityCannotBeQueued(t *testing.T) {
 	e := newGateEnv(t)
-	_, token, _ := e.gate.Agents.Create(context.Background(), "wannabe", []domain.Grant{{Pattern: policy.CapAuditRead, Tier: domain.TierApprove}})
+	_, token, err := e.gate.Agents.Create(context.Background(), e.human, services.NewAgent{Name: "wannabe", Grants: []domain.Grant{{Pattern: policy.CapAuditRead, Tier: domain.TierApprove}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	res := call(t, e.connect(t, token), "kb.audit_log", map[string]any{})
 	if !res.IsError || !strings.Contains(text(res), "cannot be queued") {
 		t.Fatalf("got %s", text(res))
 	}
 }
 
-func TestGateManageAgentsViaMCP(t *testing.T) {
+// Agent management is REST-only and human-only: no MCP tool can create,
+// list or revoke agents, whatever the caller's grants.
+func TestGateHasNoAgentManagementTool(t *testing.T) {
 	e := newGateEnv(t)
-	admin := e.connect(t, e.operator)
-	res := call(t, admin, "kb.manage_agents", map[string]any{"action": "create", "name": "ha-bot", "grants": []any{map[string]any{"pattern": "kb.search:read", "tier": "allow"}}})
-	if res.IsError {
-		t.Fatal(text(res))
-	}
-	token, _ := res.StructuredContent.(map[string]any)["token"].(string)
-	bot := e.connect(t, token)
-	if r := call(t, bot, "kb.manage_identity", createActorArgs); !r.IsError {
-		t.Error("new agent has no identity grant")
-	}
-	for _, args := range []map[string]any{
-		{"action": "create", "name": "x", "grants": []any{map[string]any{"pattern": "BAD", "tier": "allow"}}},
-		{"action": "revoke"},
-		{"action": "revoke", "agent_id": "nope"},
-		{"action": "bogus"},
-	} {
-		if r := call(t, admin, "kb.manage_agents", args); !r.IsError {
-			t.Errorf("%v should fail", args)
+	for _, tok := range []string{"boot-token", e.operator, "owner-token"} {
+		res := call(t, e.connect(t, tok), "kb.manage_agents", map[string]any{"action": "create", "name": "minted", "grants": []any{map[string]any{"pattern": "*", "tier": "allow"}}})
+		if !res.IsError {
+			t.Errorf("kb.manage_agents must not work for %s: %s", tok, text(res))
 		}
 	}
-	list := call(t, admin, "kb.manage_agents", map[string]any{"action": "list"})
-	if list.IsError || !strings.Contains(text(list), "ha-bot") || strings.Contains(text(list), token) {
-		t.Fatalf("list: %s", text(list))
-	}
-	var id string
 	agents, _ := e.gate.Agents.List(context.Background())
 	for _, a := range agents {
-		if a.Name == "ha-bot" {
-			id = a.ID
+		if a.Name == "minted" {
+			t.Fatal("an agent was created through MCP")
 		}
-	}
-	if r := call(t, admin, "kb.manage_agents", map[string]any{"action": "revoke", "agent_id": id}); r.IsError {
-		t.Fatal(text(r))
 	}
 }
 
@@ -353,9 +332,11 @@ func TestGatedToolSchemasAreClientFriendly(t *testing.T) {
 			t.Errorf("missing tool %s", want)
 		}
 	}
-	// Deciding approvals is human-only and REST-only.
-	if names["kb.decide_approval"] {
-		t.Error("kb.decide_approval must not be exposed over MCP")
+	// Deciding approvals and managing agents are human-only and REST-only.
+	for _, gone := range []string{"kb.decide_approval", "kb.manage_agents"} {
+		if names[gone] {
+			t.Errorf("%s must not be exposed over MCP", gone)
+		}
 	}
 	// A call with no authenticated agent in context is denied (fail closed).
 	r, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "kb.search", Arguments: map[string]any{"query": "x"}})
@@ -378,7 +359,7 @@ func TestCapabilityFor(t *testing.T) {
 		{"kb.list_approvals", nil, policy.CapApprovalsRead},
 		{"kb.decide_approval", nil, "unmapped.kb.decide_approval"},
 		{"kb.audit_log", nil, policy.CapAuditRead},
-		{"kb.manage_agents", nil, policy.CapAgentsManage},
+		{"kb.manage_agents", nil, "unmapped.kb.manage_agents"},
 		{"evil.tool", nil, "unmapped.evil.tool"},
 	}
 	for _, c := range cases {

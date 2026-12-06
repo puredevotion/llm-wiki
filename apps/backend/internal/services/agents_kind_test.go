@@ -34,8 +34,13 @@ func TestHumanBootstrap(t *testing.T) {
 			t.Errorf("human bootstrap must hold %s: %s", c, d.Reason)
 		}
 	}
-	if d := policy.Evaluate(h, "kb.search:read", nil); d.Effect != policy.Deny {
-		t.Errorf("human bootstrap holds the admin namespace only: %s", d.Reason)
+	// kb.* lets the owner delegate kb capabilities (a creator can only hand
+	// out what it holds) and use the REST read endpoints; nothing else.
+	if d := policy.Evaluate(h, "kb.search:read", nil); d.Effect != policy.Allow {
+		t.Errorf("human bootstrap must hold kb.*: %s", d.Reason)
+	}
+	if d := policy.Evaluate(h, "gmail.send", nil); d.Effect != policy.Deny {
+		t.Errorf("human bootstrap must not hold connector capabilities: %s", d.Reason)
 	}
 	list, _ := svc.List(ctx)
 	var seen bool
@@ -45,10 +50,10 @@ func TestHumanBootstrap(t *testing.T) {
 	if !seen {
 		t.Error("human bootstrap must be listed")
 	}
-	if err := svc.Revoke(ctx, HumanBootstrapID); err == nil {
+	if err := svc.Revoke(ctx, h, HumanBootstrapID); err == nil {
 		t.Error("human bootstrap cannot be revoked here")
 	}
-	if _, _, err := svc.Create(ctx, HumanBootstrapID, nil); err == nil {
+	if _, _, err := svc.Create(ctx, h, NewAgent{Name: HumanBootstrapID}); err == nil {
 		t.Error("human bootstrap name is reserved")
 	}
 }

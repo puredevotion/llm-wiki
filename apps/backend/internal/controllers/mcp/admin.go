@@ -3,8 +3,6 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -51,20 +49,6 @@ type AuditLogOutput struct {
 	Entries []*domain.AuditEntry `json:"entries"`
 }
 
-type ManageAgentsInput struct {
-	Action  string         `json:"action" jsonschema:"create, list or revoke"`
-	Name    string         `json:"name,omitempty" jsonschema:"create only: unique agent name"`
-	Grants  []domain.Grant `json:"grants,omitempty" jsonschema:"create only: capability grants, each {pattern, tier}; pattern is a glob such as kb.search:read or kb.*, tier is allow, approve or deny. No grants means the agent can do nothing."`
-	AgentID string         `json:"agent_id,omitempty" jsonschema:"revoke only: ID of the agent to revoke"`
-}
-
-type ManageAgentsOutput struct {
-	Agent  *domain.Agent   `json:"agent,omitempty"`
-	Agents []*domain.Agent `json:"agents,omitempty"`
-	Token  string          `json:"token,omitempty" jsonschema:"create only: the new agent's bearer token; shown once and never stored"`
-	Status string          `json:"status"`
-}
-
 func registerAdminTools(server *mcpsdk.Server, g *Gate) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.list_approvals",
@@ -83,7 +67,7 @@ func registerAdminTools(server *mcpsdk.Server, g *Gate) {
 
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.audit_log",
-		Description: "Read the append-only audit log of tool calls (admin only), newest first.",
+		Description: "Read the append-only audit log of tool calls, newest first (read-only; needs the admin.audit:read grant).",
 	}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, in AuditLogInput) (*mcpsdk.CallToolResult, AuditLogOutput, error) {
 		entries, err := g.Gateway.ListAudit(ctx, in.AgentID, in.Limit)
 		if err != nil {
@@ -95,32 +79,4 @@ func registerAdminTools(server *mcpsdk.Server, g *Gate) {
 		return nil, AuditLogOutput{Entries: entries}, nil
 	})
 
-	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "kb.manage_agents",
-		Description: "Create, list and revoke named agents and their capability grants (admin only). Actions: create (needs name, grants; returns the bearer token once), list, revoke (needs agent_id).",
-	}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ManageAgentsInput) (*mcpsdk.CallToolResult, ManageAgentsOutput, error) {
-		switch in.Action {
-		case "create":
-			a, token, err := g.Agents.Create(ctx, in.Name, in.Grants)
-			if err != nil {
-				return nil, ManageAgentsOutput{}, err
-			}
-			return nil, ManageAgentsOutput{Agent: a, Token: token, Status: "agent_created"}, nil
-		case "list":
-			list, err := g.Agents.List(ctx)
-			if err != nil {
-				return nil, ManageAgentsOutput{}, err
-			}
-			return nil, ManageAgentsOutput{Agents: list, Status: "success"}, nil
-		case "revoke":
-			if in.AgentID == "" {
-				return nil, ManageAgentsOutput{}, errors.New("agent_id is required")
-			}
-			if err := g.Agents.Revoke(ctx, in.AgentID); err != nil {
-				return nil, ManageAgentsOutput{}, err
-			}
-			return nil, ManageAgentsOutput{Status: "agent_revoked"}, nil
-		}
-		return nil, ManageAgentsOutput{}, fmt.Errorf("unsupported action: %s", in.Action)
-	})
 }

@@ -34,6 +34,21 @@ func (s *Server) registerAgentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/approvals", s.withCapability(policy.CapApprovalsRead, s.listApprovals))
 	mux.HandleFunc("POST /api/v1/approvals/{id}/decision", s.withCapability(policy.CapApprovalsDecide, s.decideApproval))
 	mux.HandleFunc("GET /api/v1/audit", s.withCapability(policy.CapAuditRead, s.listAudit))
+	// Agent management is REST-only and human-only.
+	mux.HandleFunc("GET /api/v1/agents", s.withHuman(policy.CapAgentsManage, s.listAgents))
+	mux.HandleFunc("POST /api/v1/agents", s.withHuman(policy.CapAgentsManage, s.createAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/revoke", s.withHuman(policy.CapAgentsManage, s.revokeAgent))
+}
+
+// withHuman is withCapability restricted to human principals.
+func (s *Server) withHuman(capability string, h agentHandler) http.HandlerFunc {
+	return s.withCapability(capability, func(w http.ResponseWriter, r *http.Request, agent *domain.Agent) {
+		if !agent.IsHuman() {
+			http.Error(w, "forbidden: human principal required", http.StatusForbidden)
+			return
+		}
+		h(w, r, agent)
+	})
 }
 
 type agentHandler func(w http.ResponseWriter, r *http.Request, agent *domain.Agent)
@@ -120,4 +135,54 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ *domain.Age
 		entries = []*domain.AuditEntry{}
 	}
 	writeJSON(w, entries)
+}
+
+func (s *Server) listAgents(w http.ResponseWriter, r *http.Request, _ *domain.Agent) {
+	list, err := s.agents.List(r.Context())
+	if err != nil {
+		s.logger.Error("failed to list agents", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, list)
+}
+
+func (s *Server) agentError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, services.ErrAgentAdminForbidden), errors.Is(err, services.ErrGrantExceedsCreator):
+		http.Error(w, err.Error(), http.StatusForbidden)
+	case errors.Is(err, services.ErrInvalidAgent):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, services.ErrAgentNotFound):
+		http.Error(w, "agent not found", http.StatusNotFound)
+	default:
+		s.logger.Error("agent management failed", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
+}
+
+// createAgent returns the new agent and its bearer token. The token is shown
+// once and never stored.
+func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, creator *domain.Agent) {
+	var req services.NewAgent
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	a, token, err := s.agents.Create(r.Context(), creator, req)
+	if err != nil {
+		s.agentError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"agent": a, "token": token})
+}
+
+func (s *Server) revokeAgent(w http.ResponseWriter, r *http.Request, actor *domain.Agent) {
+	if err := s.agents.Revoke(r.Context(), actor, r.PathValue("id")); err != nil {
+		s.agentError(w, err)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "revoked"})
 }

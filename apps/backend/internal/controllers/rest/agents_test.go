@@ -32,7 +32,8 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	agents := services.NewAgentService(st.Agents(), "boot", services.WithHumanToken("owner"))
 	gw := services.NewGatewayService(st.Approvals(), st.Audit())
 	s := NewServer(config.Config{AgentToken: "boot"}, logger, nil, nil, nil, nil, nil, nil).WithAgents(agents, gw)
-	_, tok, err := agents.Create(context.Background(), "limited", []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}})
+	owner, _ := agents.Authenticate(context.Background(), "owner")
+	_, tok, err := agents.Create(context.Background(), owner, services.NewAgent{Name: "limited", Grants: []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,8 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	for _, c := range policy.AdminCapabilities() {
 		admin = append(admin, domain.Grant{Pattern: c, Tier: domain.TierAllow})
 	}
-	_, optok, err := agents.Create(context.Background(), "operator", admin)
+	// A machine holding every admin capability: still not a human.
+	_, optok, err := agents.Create(context.Background(), owner, services.NewAgent{Name: "operator", Grants: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,5 +143,73 @@ func TestAgentRoutesAbsentWithoutAgents(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/approvals", nil))
 	if rec.Code == 200 {
 		t.Error("approvals endpoint must not exist without agents configured")
+	}
+}
+
+func TestAgentManagementREST(t *testing.T) {
+	e := newAgentEnv(t)
+	routes := []struct{ method, path, body string }{
+		{"GET", "/api/v1/agents", ""},
+		{"POST", "/api/v1/agents", `{"name":"x","grants":[]}`},
+		{"POST", "/api/v1/agents/whatever/revoke", ""},
+	}
+	for _, c := range routes {
+		if r := e.do(c.method, c.path, "", c.body); r.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s without token: %d", c.method, c.path, r.Code)
+		}
+		// Machines never manage agents, not even with admin.agents:manage.
+		for _, tok := range []string{"boot", e.limited, e.operator} {
+			if r := e.do(c.method, c.path, tok, c.body); r.Code != http.StatusForbidden {
+				t.Errorf("%s %s machine %s: %d", c.method, c.path, tok, r.Code)
+			}
+		}
+	}
+
+	r := e.do("POST", "/api/v1/agents", "owner", `{"name":"ha-bot","grants":[{"pattern":"kb.search:read","tier":"allow"}]}`)
+	var created struct {
+		Agent domain.Agent `json:"agent"`
+		Token string       `json:"token"`
+	}
+	if r.Code != http.StatusCreated || json.Unmarshal(r.Body.Bytes(), &created) != nil || created.Token == "" {
+		t.Fatalf("create: %d %s", r.Code, r.Body)
+	}
+	if created.Agent.CreatedBy != services.HumanBootstrapID || created.Agent.Kind != domain.AgentMachine {
+		t.Errorf("created agent: %+v", created.Agent)
+	}
+	if a, _ := e.agents.Authenticate(context.Background(), created.Token); a == nil || a.Name != "ha-bot" {
+		t.Fatal("new token must authenticate")
+	}
+
+	for body, want := range map[string]int{
+		`{`:                            http.StatusBadRequest,
+		`{"name":"","grants":[]}`:      http.StatusBadRequest,
+		`{"name":"admin","grants":[]}`: http.StatusBadRequest,
+		`{"name":"x","grants":[{"pattern":"BAD","tier":"allow"}]}`: http.StatusBadRequest,
+		`{"name":"x","kind":"robot"}`:                              http.StatusBadRequest,
+		// The owner holds kb.* and the admin namespace, not connectors or "*".
+		`{"name":"x","grants":[{"pattern":"*","tier":"allow"}]}`:            http.StatusForbidden,
+		`{"name":"x","grants":[{"pattern":"gmail.send","tier":"approve"}]}`: http.StatusForbidden,
+	} {
+		if r := e.do("POST", "/api/v1/agents", "owner", body); r.Code != want {
+			t.Errorf("create %s: %d want %d (%s)", body, r.Code, want, r.Body)
+		}
+	}
+
+	r = e.do("GET", "/api/v1/agents", "owner", "")
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "ha-bot") || strings.Contains(r.Body.String(), created.Token) || strings.Contains(r.Body.String(), "token_hash") {
+		t.Fatalf("list: %d %s", r.Code, r.Body)
+	}
+
+	if r := e.do("POST", "/api/v1/agents/missing/revoke", "owner", ""); r.Code != http.StatusNotFound {
+		t.Errorf("revoke missing: %d", r.Code)
+	}
+	if r := e.do("POST", "/api/v1/agents/admin/revoke", "owner", ""); r.Code != http.StatusBadRequest {
+		t.Errorf("revoke bootstrap: %d", r.Code)
+	}
+	if r := e.do("POST", "/api/v1/agents/"+created.Agent.ID+"/revoke", "owner", ""); r.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", r.Code, r.Body)
+	}
+	if a, _ := e.agents.Authenticate(context.Background(), created.Token); a != nil {
+		t.Error("revoked token must not authenticate")
 	}
 }

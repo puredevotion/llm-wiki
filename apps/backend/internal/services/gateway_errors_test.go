@@ -96,10 +96,10 @@ func TestAgentServiceRepositoryErrors(t *testing.T) {
 	if _, err := svc.List(ctx); err == nil {
 		t.Error("list error")
 	}
-	if _, _, err := svc.Create(ctx, "n", nil); err == nil {
+	if _, _, err := svc.Create(ctx, human(), NewAgent{Name: "n"}); err == nil {
 		t.Error("create save error")
 	}
-	if err := svc.Revoke(ctx, "x"); err == nil {
+	if err := svc.Revoke(ctx, human(), "x"); err == nil {
 		t.Error("revoke error")
 	}
 }

@@ -229,7 +229,7 @@ func TestAgentService(t *testing.T) {
 		t.Errorf("bootstrap admin must not hold connectors by default: %v", d)
 	}
 
-	a, token, err := svc.Create(ctx, "reader", []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}})
+	a, token, err := svc.Create(ctx, human(grant("kb.*", domain.TierAllow)), NewAgent{Name: "reader", Grants: []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}}})
 	if err != nil || !strings.HasPrefix(token, "kb_") {
 		t.Fatalf("create: %v", err)
 	}
@@ -245,20 +245,20 @@ func TestAgentService(t *testing.T) {
 	if len(list) != 2 || list[0].ID != BootstrapAgentID {
 		t.Errorf("list: %+v", list)
 	}
-	if err := svc.Revoke(ctx, a.ID); err != nil {
+	if err := svc.Revoke(ctx, human(), a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := svc.Authenticate(ctx, token); got != nil {
 		t.Error("revoked agent must not authenticate")
 	}
-	if err := svc.Revoke(ctx, "missing"); err == nil {
+	if err := svc.Revoke(ctx, human(), "missing"); err == nil {
 		t.Error("revoke missing")
 	}
-	if err := svc.Revoke(ctx, BootstrapAgentID); err == nil {
+	if err := svc.Revoke(ctx, human(), BootstrapAgentID); err == nil {
 		t.Error("revoke bootstrap")
 	}
 	for name, grants := range map[string][]domain.Grant{"": nil, "admin": nil, "x": {{Pattern: "BAD", Tier: domain.TierAllow}}} {
-		if _, _, err := svc.Create(ctx, name, grants); err == nil {
+		if _, _, err := svc.Create(ctx, human(), NewAgent{Name: name, Grants: grants}); err == nil {
 			t.Errorf("create %q should fail", name)
 		}
 	}
