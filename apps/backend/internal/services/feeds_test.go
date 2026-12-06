@@ -202,6 +202,35 @@ func TestFeedImportIsIdempotent(t *testing.T) {
 	}
 }
 
+// Two spellings of one company in the same payload with different values
+// are merged first (later non-empty values win), so re-importing the file
+// does not flip the profile back and forth.
+func TestFeedImportMergesDuplicateCompaniesInPayload(t *testing.T) {
+	e := newFeedEnv(t)
+	p := FeedPayload{Feed: "CRE Weekly", Window: FeedWindow{Start: "2026-12-01", End: "2026-12-07"},
+		Companies: []FeedCompany{
+			{Name: "Rabobank", Country: "NL", Description: "Dutch cooperative bank"},
+			{Name: "Rabobank N.V.", Description: "Dutch cooperative bank (legal entity)", Sector: "Banking"},
+			{Name: "rabobank nv", Website: "bad"},
+		}}
+	first, err := e.svc.Import(e.ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.CreatedCompanies != 1 || first.UpdatedCompanies != 0 || len(first.Errors) != 1 || first.Errors[0].Index != 2 {
+		t.Fatalf("first: %+v", first)
+	}
+	c, _ := e.st.Companies().FindByNormalizedName(e.ctx, "rabobank")
+	if c.Name != "Rabobank" || c.Description != "Dutch cooperative bank (legal entity)" || c.Country != "NL" || c.Sector != "Banking" ||
+		len(c.Aliases) != 1 || c.Aliases[0] != "Rabobank N.V." {
+		t.Fatalf("merged profile: %+v", c)
+	}
+	second, err := e.svc.Import(e.ctx, p)
+	if err != nil || second.UpdatedCompanies != 0 || second.CreatedCompanies != 0 {
+		t.Fatalf("re-import must be unchanged: %+v %v", second, err)
+	}
+}
+
 func TestFeedImportReusesExistingProjectByName(t *testing.T) {
 	e := newFeedEnv(t)
 	existing, err := e.svc.projects.Create(e.ctx, NewProject{Name: "cre weekly"})

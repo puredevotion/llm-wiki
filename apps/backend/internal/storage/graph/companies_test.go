@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -109,6 +110,42 @@ func TestCompanyGraph(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("company not related: %+v", rel)
+	}
+}
+
+// LadybugDB allows one write transaction at a time; the store serialises its
+// writes so the projector and services writing concurrently never fail with
+// "Cannot start a new write transaction".
+func TestConcurrentWritesDoNotConflict(t *testing.T) {
+	store, cleanup := setupTestGraph(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := store.Graph()
+	props := repo.(repositories.GraphEdgeProps)
+	if err := repo.UpsertNode(ctx, "evt_c", "Event", map[string]any{"title": "t"}); err != nil {
+		t.Fatal(err)
+	}
+	const workers, per = 8, 25
+	errs := make(chan error, workers*per*2)
+	done := make(chan struct{})
+	for w := 0; w < workers; w++ {
+		go func(w int) {
+			defer func() { done <- struct{}{} }()
+			for i := 0; i < per; i++ {
+				id := fmt.Sprintf("co_%d_%d", w, i)
+				errs <- repo.UpsertNode(ctx, id, "Company", map[string]any{"name": id})
+				errs <- props.CreateRelationshipWithProps(ctx, "evt_c", "Event", id, "Company", "INVOLVES", map[string]any{"role": "x"})
+			}
+		}(w)
+	}
+	for w := 0; w < workers; w++ {
+		<-done
+	}
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent write failed: %v", err)
+		}
 	}
 }
 

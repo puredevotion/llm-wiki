@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	lb "github.com/LadybugDB/go-ladybug"
 	"llm-wiki/apps/backend/internal/domain"
@@ -14,6 +15,10 @@ import (
 
 type Store struct {
 	db *lb.Database
+	// writeMu serialises writes: LadybugDB allows one write transaction at a
+	// time and fails (rather than waits) on a second, so the projector and
+	// services writing concurrently would otherwise conflict.
+	writeMu sync.Mutex
 }
 
 // identRe matches labels, relationship types and property names; they are
@@ -76,6 +81,8 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) Migrate(ctx context.Context) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	conn, err := lb.OpenConnection(s.db)
 	if err != nil {
 		return err
@@ -167,6 +174,8 @@ func lit(v any) string {
 }
 
 func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties map[string]any) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	conn, err := lb.OpenConnection(r.db)
 	if err != nil {
 		return err
@@ -212,6 +221,8 @@ func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties
 }
 
 func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	conn, err := lb.OpenConnection(r.db)
 	if err != nil {
 		return err
@@ -232,6 +243,8 @@ func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, t
 }
 
 func (r *graphRepo) CreateRelationshipWithProps(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string, props map[string]any) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	for _, ident := range []string{fromLabel, toLabel, relType} {
 		if !identRe.MatchString(ident) {
 			return fmt.Errorf("invalid label or relationship type %q", ident)

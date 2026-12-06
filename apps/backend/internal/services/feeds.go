@@ -284,11 +284,12 @@ func (s *FeedImportService) Import(ctx context.Context, p FeedPayload) (*FeedImp
 	}
 	res := &FeedImportResult{ProjectID: proj.ID, Errors: []FeedItemError{}}
 	tally := companyTally{}
-	for i, c := range p.Companies {
-		_, changes, err := s.companies.Upsert(ctx, CompanyInput{Name: c.Name, Country: c.Country, Sector: c.Sector,
-			Website: c.Website, Description: c.Description, Parent: c.Parent})
+	merged, itemErrs := mergeFeedCompanies(p.Companies)
+	res.Errors = append(res.Errors, itemErrs...)
+	for _, m := range merged {
+		_, changes, err := s.companies.Upsert(ctx, m.input)
 		if err != nil {
-			res.Errors = append(res.Errors, FeedItemError{Item: "company", Index: i, Message: err.Error()})
+			res.Errors = append(res.Errors, FeedItemError{Item: "company", Index: m.index, Message: err.Error()})
 			continue
 		}
 		tally.add(changes)
@@ -328,6 +329,54 @@ func (s *FeedImportService) Import(ctx context.Context, p FeedPayload) (*FeedImp
 		return nil, fmt.Errorf("record feed.imported: %w", err)
 	}
 	return res, nil
+}
+
+type mergedCompany struct {
+	index int // first index in the payload
+	input CompanyInput
+}
+
+// mergeFeedCompanies validates each company and folds spellings of the same
+// company (same normalised name) into one upsert, in payload order: later
+// non-empty fields win and other spellings become aliases. Upserting the
+// merged profile once keeps a re-import of the same file unchanged even when
+// its spellings disagree.
+func mergeFeedCompanies(in []FeedCompany) ([]*mergedCompany, []FeedItemError) {
+	var out []*mergedCompany
+	var errs []FeedItemError
+	byName := map[string]*mergedCompany{}
+	for i, c := range in {
+		dc := &domain.Company{Name: c.Name, Country: c.Country, Sector: c.Sector, Website: c.Website, Description: c.Description}
+		if err := dc.Validate(); err != nil {
+			errs = append(errs, FeedItemError{Item: "company", Index: i, Message: err.Error()})
+			continue
+		}
+		if len(strings.TrimSpace(c.Parent)) > domain.MaxCompanyNameLen {
+			errs = append(errs, FeedItemError{Item: "company", Index: i, Message: invalid("parent name is longer than %d characters", domain.MaxCompanyNameLen).Error()})
+			continue
+		}
+		key := domain.NormalizeCompanyName(c.Name)
+		m, ok := byName[key]
+		if !ok {
+			m = &mergedCompany{index: i, input: CompanyInput{Name: strings.TrimSpace(c.Name)}}
+			byName[key] = m
+			out = append(out, m)
+		} else if name := strings.TrimSpace(c.Name); !strings.EqualFold(name, m.input.Name) {
+			m.input.Aliases = append(m.input.Aliases, name)
+		}
+		for _, f := range []struct {
+			dst *string
+			v   string
+		}{
+			{&m.input.Country, c.Country}, {&m.input.Sector, c.Sector}, {&m.input.Website, c.Website},
+			{&m.input.Description, c.Description}, {&m.input.Parent, c.Parent},
+		} {
+			if v := strings.TrimSpace(f.v); v != "" {
+				*f.dst = v
+			}
+		}
+	}
+	return out, errs
 }
 
 func validateFeedEvent(ev FeedEvent) error {
