@@ -27,13 +27,15 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func randomHex(n int) string {
+func mustRandom(n int) []byte {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
 		panic(fmt.Sprintf("crypto/rand unavailable: %v", err))
 	}
-	return hex.EncodeToString(b)
+	return b
 }
+
+func randomHex(n int) string { return hex.EncodeToString(mustRandom(n)) }
 
 // AgentService authenticates agents and manages DB-backed identities. The
 // token configured through KBASE_AGENT_TOKEN is kept as a bootstrap "admin"
@@ -106,14 +108,6 @@ func (s *AgentService) Create(ctx context.Context, name string, grants []domain.
 		return nil, "", err
 	}
 	return a, token, nil
-}
-
-func mustRandom(n int) []byte {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		panic(fmt.Sprintf("crypto/rand unavailable: %v", err))
-	}
-	return b
 }
 
 // List returns DB-managed agents plus the bootstrap agent.
