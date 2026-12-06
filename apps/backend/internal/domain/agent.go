@@ -23,8 +23,8 @@ func (t Tier) Valid() bool {
 // are glob expressions over capability names, for example "kb.search:read",
 // "kb.*", "*:read" or "gmail.send".
 type Grant struct {
-	Pattern string `json:"pattern"`
-	Tier    Tier   `json:"tier"`
+	Pattern string `json:"pattern" jsonschema:"glob over capability names, for example kb.search:read, kb.* or gmail.send"`
+	Tier    Tier   `json:"tier" jsonschema:"allow, approve or deny"`
 }
 
 type AgentStatus string
