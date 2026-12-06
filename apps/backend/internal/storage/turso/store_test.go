@@ -528,3 +528,49 @@ func TestNewStore_Error(t *testing.T) {
 		}
 	})
 }
+
+// Agents often write without a known actor. Optional actor references must be
+// stored as NULL, not "" (which violates the foreign key), and read back empty.
+func TestOptionalActorReferencesStoredAsNull(t *testing.T) {
+	store, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	src := &domain.Source{ID: "s1", Kind: "conversation", Title: "t", CapturedAt: now}
+	if err := store.Sources().Save(ctx, src); err != nil {
+		t.Fatalf("source without captured_by: %v", err)
+	}
+
+	z := &domain.Zettel{ID: "z1", Title: "t", Body: "b", Lifecycle: "evergreen", Status: "active", CreatedAt: now, UpdatedAt: now}
+	if err := store.Zettels().Save(ctx, z); err != nil {
+		t.Fatalf("zettel without created_by: %v", err)
+	}
+	got, err := store.Zettels().FindByID(ctx, "z1")
+	if err != nil || got == nil || got.CreatedBy != "" {
+		t.Fatalf("FindByID = %+v, %v", got, err)
+	}
+	found, err := store.Zettels().SearchZettels(ctx, "b", 10)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("SearchZettels = %v, %v", found, err)
+	}
+
+	e := &domain.Event{ID: "e1", Kind: domain.EventLog, Title: "t", OccurredAt: &now, RecordedAt: now}
+	if err := store.Timeline().Save(ctx, e); err != nil {
+		t.Fatalf("event without created_by: %v", err)
+	}
+	ge, err := store.Timeline().FindByID(ctx, "e1")
+	if err != nil || ge == nil || ge.CreatedBy != "" {
+		t.Fatalf("event FindByID = %+v, %v", ge, err)
+	}
+
+	op := &domain.Operation{ID: "o1", EntityKind: "topic", EntityID: "t1", OperationType: "upsert",
+		Payload: json.RawMessage(`{}`), Status: domain.OperationApplied, CreatedAt: now}
+	if err := store.Operations().Save(ctx, op); err != nil {
+		t.Fatalf("operation without actor_id: %v", err)
+	}
+	gop, err := store.Operations().FindByID(ctx, "o1")
+	if err != nil || gop == nil || gop.ActorID != "" {
+		t.Fatalf("operation FindByID = %+v, %v", gop, err)
+	}
+}

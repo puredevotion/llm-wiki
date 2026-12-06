@@ -117,7 +117,7 @@ func (r *sourceRepo) Save(ctx context.Context, src *domain.Source) error {
 	}
 	_, err = r.db.ExecContext(ctx,
 		"INSERT INTO sources (id, kind, uri, title, content_hash, raw_object_ref, metadata_json, captured_by, captured_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, metadata_json=excluded.metadata_json",
-		src.ID, src.Kind, src.URI, src.Title, src.ContentHash, src.RawObjectRef, string(metadata), src.CapturedBy, src.CapturedAt.Format(time.RFC3339),
+		src.ID, src.Kind, src.URI, src.Title, src.ContentHash, src.RawObjectRef, string(metadata), nullable(src.CapturedBy), src.CapturedAt.Format(time.RFC3339),
 	)
 	return err
 }
@@ -141,7 +141,7 @@ func (r *zettelRepo) Save(ctx context.Context, z *domain.Zettel) error {
 
 	_, err := r.db.ExecContext(ctx,
 		"INSERT INTO zettels (id, title, body, lifecycle, status, created_by, valid_from, valid_to, review_after, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, status=excluded.status, updated_at=excluded.updated_at",
-		z.ID, z.Title, z.Body, z.Lifecycle, z.Status, z.CreatedBy, vFrom, vTo, rAfter, z.CreatedAt.Format(time.RFC3339), z.UpdatedAt.Format(time.RFC3339),
+		z.ID, z.Title, z.Body, z.Lifecycle, z.Status, nullable(z.CreatedBy), vFrom, vTo, rAfter, z.CreatedAt.Format(time.RFC3339), z.UpdatedAt.Format(time.RFC3339),
 	)
 	return err
 }
@@ -150,13 +150,15 @@ func (r *zettelRepo) FindByID(ctx context.Context, id string) (*domain.Zettel, e
 	row := r.db.QueryRowContext(ctx, "SELECT id, title, body, lifecycle, status, created_by, created_at, updated_at FROM zettels WHERE id = ?", id)
 	var z domain.Zettel
 	var createdAt, updatedAt string
-	err := row.Scan(&z.ID, &z.Title, &z.Body, &z.Lifecycle, &z.Status, &z.CreatedBy, &createdAt, &updatedAt)
+	var createdBy sql.NullString
+	err := row.Scan(&z.ID, &z.Title, &z.Body, &z.Lifecycle, &z.Status, &createdBy, &createdAt, &updatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	z.CreatedBy = createdBy.String
 	z.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	z.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
 	return &z, nil
@@ -176,7 +178,9 @@ func (r *zettelRepo) SearchZettels(ctx context.Context, query string, limit int)
 	for rows.Next() {
 		var z domain.Zettel
 		var createdAt, updatedAt string
-		err := rows.Scan(&z.ID, &z.Title, &z.Body, &z.Lifecycle, &z.Status, &z.CreatedBy, &createdAt, &updatedAt)
+		var createdBy sql.NullString
+		err := rows.Scan(&z.ID, &z.Title, &z.Body, &z.Lifecycle, &z.Status, &createdBy, &createdAt, &updatedAt)
+		z.CreatedBy = createdBy.String
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan search result: %w", err)
 		}
@@ -341,7 +345,7 @@ func (r *timelineRepo) Save(ctx context.Context, e *domain.Event) error {
 
 	_, err := r.db.ExecContext(ctx,
 		"INSERT INTO events (id, kind, title, body, occurred_at, starts_at, ends_at, recorded_at, created_by, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, metadata_json=excluded.metadata_json",
-		e.ID, string(e.Kind), e.Title, e.Body, occAt, startsAt, endsAt, e.RecordedAt.Format(time.RFC3339), e.CreatedBy, string(metadata),
+		e.ID, string(e.Kind), e.Title, e.Body, occAt, startsAt, endsAt, e.RecordedAt.Format(time.RFC3339), nullable(e.CreatedBy), string(metadata),
 	)
 	return err
 }
@@ -350,8 +354,9 @@ func (r *timelineRepo) FindByID(ctx context.Context, id string) (*domain.Event, 
 	row := r.db.QueryRowContext(ctx, "SELECT id, kind, title, body, occurred_at, starts_at, ends_at, recorded_at, created_by, metadata_json FROM events WHERE id = ?", id)
 	var e domain.Event
 	var kind, recordedAt, metadata string
-	var occAt, sAt, eAt sql.NullString
-	err := row.Scan(&e.ID, &kind, &e.Title, &e.Body, &occAt, &sAt, &eAt, &recordedAt, &e.CreatedBy, &metadata)
+	var occAt, sAt, eAt, eCreatedBy sql.NullString
+	err := row.Scan(&e.ID, &kind, &e.Title, &e.Body, &occAt, &sAt, &eAt, &recordedAt, &eCreatedBy, &metadata)
+	e.CreatedBy = eCreatedBy.String
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -402,8 +407,9 @@ func (r *timelineRepo) Fetch(ctx context.Context, startsAt, endsAt *time.Time, l
 	for rows.Next() {
 		var e domain.Event
 		var kind, recordedAt, metadata string
-		var occAt, sAt, eAt sql.NullString
-		err := rows.Scan(&e.ID, &kind, &e.Title, &e.Body, &occAt, &sAt, &eAt, &recordedAt, &e.CreatedBy, &metadata)
+		var occAt, sAt, eAt, eCreatedBy sql.NullString
+		err := rows.Scan(&e.ID, &kind, &e.Title, &e.Body, &occAt, &sAt, &eAt, &recordedAt, &eCreatedBy, &metadata)
+		e.CreatedBy = eCreatedBy.String
 		if err != nil {
 			return nil, err
 		}
@@ -437,7 +443,7 @@ func (r *operationRepo) Save(ctx context.Context, op *domain.Operation) error {
 	}
 	_, err := r.db.ExecContext(ctx,
 		"INSERT INTO operations (id, actor_id, device_id, entity_kind, entity_id, operation_type, payload_json, base_version, status, created_at, applied_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, applied_at=excluded.applied_at",
-		op.ID, op.ActorID, op.DeviceID, op.EntityKind, op.EntityID, op.OperationType, string(op.Payload), op.BaseVersion, string(op.Status), op.CreatedAt.Format(time.RFC3339), appliedAt,
+		op.ID, nullable(op.ActorID), op.DeviceID, op.EntityKind, op.EntityID, op.OperationType, string(op.Payload), op.BaseVersion, string(op.Status), op.CreatedAt.Format(time.RFC3339), appliedAt,
 	)
 	return err
 }
@@ -448,13 +454,15 @@ func (r *operationRepo) FindByID(ctx context.Context, id string) (*domain.Operat
 	var payload string
 	var createdAt string
 	var appliedAt sql.NullString
-	err := row.Scan(&op.ID, &op.ActorID, &op.DeviceID, &op.EntityKind, &op.EntityID, &op.OperationType, &payload, &op.BaseVersion, &op.Status, &createdAt, &appliedAt)
+	var opActor sql.NullString
+	err := row.Scan(&op.ID, &opActor, &op.DeviceID, &op.EntityKind, &op.EntityID, &op.OperationType, &payload, &op.BaseVersion, &op.Status, &createdAt, &appliedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	op.ActorID = opActor.String
 	op.Payload = json.RawMessage(payload)
 	op.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	if appliedAt.Valid {
@@ -486,10 +494,12 @@ func (r *operationRepo) FetchChanges(ctx context.Context, cursor string, limit i
 		var payload string
 		var createdAt string
 		var appliedAt sql.NullString
-		err := rows.Scan(&op.ID, &op.ActorID, &op.DeviceID, &op.EntityKind, &op.EntityID, &op.OperationType, &payload, &op.BaseVersion, &op.Status, &createdAt, &appliedAt)
+		var opActor sql.NullString
+		err := rows.Scan(&op.ID, &opActor, &op.DeviceID, &op.EntityKind, &op.EntityID, &op.OperationType, &payload, &op.BaseVersion, &op.Status, &createdAt, &appliedAt)
 		if err != nil {
 			return nil, err
 		}
+		op.ActorID = opActor.String
 		op.Payload = json.RawMessage(payload)
 		op.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 		if appliedAt.Valid {
@@ -575,4 +585,13 @@ func cosineSimilarity(a, b domain.Vector) float32 {
 
 func sqrt(x float32) float32 {
 	return float32(math.Sqrt(float64(x)))
+}
+
+// nullable maps an empty optional reference to SQL NULL so it does not
+// violate a foreign key (an empty string is not NULL).
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
