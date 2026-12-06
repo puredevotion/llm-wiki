@@ -136,3 +136,16 @@ projector saves the actor row of any agent it references.
   `domain_events` and the graph is not designed yet.
 - Direct REST writes (`/api/v1/sync/operations`) are attributed through
   `agent.tool_called` only; they do not set a call context for services.
+
+## Addendum: task and project events (Phase 1.5 integration)
+
+`ProjectService` and `TaskService` (enabled with `services.WithDomainEvents`) write
+`project.created`, `project.updated`, `task.created`, `task.updated`, `task.moved` and
+`task.completed` to the outbox in the same transaction as the row. A failed outbox write rolls
+the change back. The actor and request id come from `services.CallInfo` on the context, attached
+by the MCP gate and by the REST capability guard (the request id equals the audit rows' id, so
+the tool-call action node is shared). The projector adds `Actor-[PERFORMED]->Action`,
+`Action-[ON]->Task` and `Action-[ON]->Project` edges; the `ON` relationship table now also
+allows `Action -> Task`, so a graph database created before this change must be rebuilt (it is a
+projection of the outbox). `task.completed` is emitted when a task enters `done`; leaving `done`
+is a `task.moved`.
