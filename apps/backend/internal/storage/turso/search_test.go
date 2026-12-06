@@ -125,6 +125,20 @@ func TestSearchIndexNeverFailsOnSyntaxCharacters(t *testing.T) {
 	}
 }
 
+func TestZettelRepoSearchIsSyntaxSafe(t *testing.T) {
+	s := migratedStore(t)
+	saveZettel(t, s, "z1", "Zero downtime", "blue-green deploys")
+	for _, q := range []string{`"`, `foo AND`, `title:x`, `NEAR(`, `zero-downtime`} {
+		if _, err := s.Zettels().SearchZettels(context.Background(), q, 5); err != nil {
+			t.Errorf("%q: %v", q, err)
+		}
+	}
+	got, _ := s.Zettels().SearchZettels(context.Background(), `"deploying" zero-downtime`, 5)
+	if len(got) != 1 {
+		t.Errorf("expected stemmed hit, got %d", len(got))
+	}
+}
+
 func TestSearchRecallAndRanking(t *testing.T) {
 	s := migratedStore(t)
 	saveZettel(t, s, "both", "Database migration plan", "We decided to migrate the database to Postgres in March")

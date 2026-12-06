@@ -74,7 +74,14 @@ func run() error {
 	}
 
 	// 3. Initialize Services
-	embeds := embeddings.NewOpenAIClient(cfg.OpenAIAPIKey)
+	// Embeddings are an optional extra: without OPENAI_API_KEY the client stays
+	// a nil interface, so ingestion, sync and search skip them silently and
+	// search is keyword-only (the calling model supplies the semantics).
+	var embeds embeddings.Client
+	if cfg.OpenAIAPIKey != "" {
+		embeds = embeddings.NewOpenAIClient(cfg.OpenAIAPIKey)
+		logger.Info("embeddings enabled")
+	}
 	
 	ingestion := services.NewIngestionService(
 		sqlStore.Actors(),
@@ -86,7 +93,7 @@ func run() error {
 		sqlStore.Vectors(),
 		embeds,
 	)
-	searchSvc := services.NewSearchService(sqlStore.Zettels(), sqlStore.Vectors(), embeds)
+	searchSvc := services.NewSearchService(sqlStore.Zettels(), sqlStore.Vectors(), embeds).WithIndex(sqlStore.SearchIndex())
 	syncSvc := services.NewSyncService(sqlStore.Operations(), sqlStore.Zettels(), sqlStore.Topics(), sqlStore.Vectors(), sqlStore.Timeline(), sqlStore.Actors(), sqlStore.Identity(), embeds)
 	idSvc := services.NewIdentityService(sqlStore.Actors(), sqlStore.Identity(), graphStore.Graph(), sqlStore.Operations())
 	timeSvc := services.NewTimelineService(sqlStore.Timeline(), graphStore.Graph(), sqlStore.Operations())

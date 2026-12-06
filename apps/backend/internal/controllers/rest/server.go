@@ -94,13 +94,34 @@ func (s *Server) getSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	results, err := s.searchSvc.Search(r.Context(), query, limit)
+	if limit < 1 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	var kinds []string
+	if k := r.URL.Query().Get("kinds"); k != "" {
+		for _, kind := range strings.Split(k, ",") {
+			kind = strings.TrimSpace(kind)
+			switch kind {
+			case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent:
+				kinds = append(kinds, kind)
+			default:
+				http.Error(w, "unknown kind: use zettel, topic, source or event", http.StatusBadRequest)
+				return
+			}
+		}
+	}
+
+	resp, err := s.searchSvc.Query(r.Context(), services.SearchOptions{Query: query, Limit: limit, Kinds: kinds})
 	if err != nil {
 		s.logger.Error("failed to search", "query", query, "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
+	results := resp.Results
 	// Filter by lifecycle if provided
 	lifecycle := r.URL.Query().Get("lifecycle")
 	if lifecycle != "" {
@@ -114,6 +135,7 @@ func (s *Server) getSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Search-Mode", resp.Mode)
 	json.NewEncoder(w).Encode(results)
 }
 
