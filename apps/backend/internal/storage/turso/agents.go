@@ -4,10 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
 	"time"
 
 	"llm-wiki/apps/backend/internal/domain"
@@ -22,26 +18,6 @@ func fmtTS(t time.Time) string { return t.UTC().Format(tsLayout) }
 func parseTS(s string) time.Time {
 	t, _ := time.Parse(tsLayout, s)
 	return t
-}
-
-// MigrateDir applies every *.sql file in dir in name order. Migrations are
-// idempotent (IF NOT EXISTS), so this is safe on every start.
-func (s *Store) MigrateDir(ctx context.Context, dir string) error {
-	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
-	if err != nil {
-		return err
-	}
-	sort.Strings(files)
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			return err
-		}
-		if err := s.Migrate(ctx, string(b)); err != nil {
-			return fmt.Errorf("migrate %s: %w", filepath.Base(f), err)
-		}
-	}
-	return nil
 }
 
 func (s *Store) Agents() repositories.AgentRepository       { return &agentRepo{s} }
