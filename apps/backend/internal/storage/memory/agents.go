@@ -61,6 +61,17 @@ func (r Agents) FindByID(_ context.Context, id string) (*domain.Agent, error) {
 	return nil, nil
 }
 
+func (r Agents) FindByTokenHash(_ context.Context, tokenHash string) (*domain.Agent, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.agents {
+		if a.TokenHash == tokenHash {
+			return cloneAgent(a), nil
+		}
+	}
+	return nil, nil
+}
+
 func (r Agents) List(_ context.Context) ([]*domain.Agent, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

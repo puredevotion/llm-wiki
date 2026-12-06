@@ -40,6 +40,12 @@ func AgentContract(t *testing.T, repo repositories.AgentRepository) {
 	if len(got.Grants) != 1 || got.Grants[0].Pattern != "kb.search:read" {
 		t.Fatalf("grants not replaced: %+v", got.Grants)
 	}
+	if byHash, err := repo.FindByTokenHash(ctx, "h1"); err != nil || byHash == nil || byHash.ID != "a1" || len(byHash.Grants) != 1 {
+		t.Fatalf("find by token hash: %+v %v", byHash, err)
+	}
+	if none, err := repo.FindByTokenHash(ctx, "nope"); err != nil || none != nil {
+		t.Fatalf("unknown token hash: %+v %v", none, err)
+	}
 	b := &domain.Agent{ID: "a2", Name: "beta", TokenHash: "h2", Status: domain.AgentActive, CreatedAt: base.Add(time.Minute)}
 	if err := repo.Save(ctx, b); err != nil {
 		t.Fatal(err)

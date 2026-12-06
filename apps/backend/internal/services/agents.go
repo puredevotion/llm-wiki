@@ -117,15 +117,12 @@ func (s *AgentService) Authenticate(ctx context.Context, token string) (*domain.
 	if s.humanHash != "" && subtle.ConstantTimeCompare(h, []byte(s.humanHash)) == 1 {
 		return s.humanAgent(), nil
 	}
-	agents, err := s.repo.List(ctx)
+	// Indexed lookup by hash (token_hash is UNIQUE). The hash of a random
+	// 256-bit token is not guessable, so the lookup does not need a
+	// constant-time scan.
+	found, err := s.repo.FindByTokenHash(ctx, string(h))
 	if err != nil {
 		return nil, err
-	}
-	var found *domain.Agent
-	for _, a := range agents {
-		if subtle.ConstantTimeCompare(h, []byte(a.TokenHash)) == 1 {
-			found = a
-		}
 	}
 	if found == nil || found.Status != domain.AgentActive {
 		return nil, nil

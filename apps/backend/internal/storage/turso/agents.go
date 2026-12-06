@@ -104,6 +104,14 @@ func (r *agentRepo) FindByID(ctx context.Context, id string) (*domain.Agent, err
 	return list[0], nil
 }
 
+func (r *agentRepo) FindByTokenHash(ctx context.Context, tokenHash string) (*domain.Agent, error) {
+	list, err := r.load(ctx, "WHERE token_hash = ?", tokenHash)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return list[0], nil
+}
+
 func (r *agentRepo) List(ctx context.Context) ([]*domain.Agent, error) {
 	return r.load(ctx, "")
 }

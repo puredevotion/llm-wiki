@@ -51,6 +51,9 @@ func (f failApprovals) SetResult(ctx context.Context, id, r string) error {
 type failAgents struct{ memory.Agents }
 
 func (failAgents) List(context.Context) ([]*domain.Agent, error) { return nil, errBoom }
+func (failAgents) FindByTokenHash(context.Context, string) (*domain.Agent, error) {
+	return nil, errBoom
+}
 func (failAgents) Save(context.Context, *domain.Agent) error     { return errBoom }
 func (failAgents) SetStatus(context.Context, string, domain.AgentStatus) (bool, error) {
 	return false, errBoom
@@ -109,5 +112,25 @@ func TestAgentServiceRepositoryErrors(t *testing.T) {
 	}
 	if err := svc.Revoke(ctx, human(), "x"); err == nil {
 		t.Error("revoke error")
+	}
+}
+
+// listFails makes List unusable: authentication must use the indexed
+// token-hash lookup, not scan every agent.
+type listFails struct{ memory.Agents }
+
+func (listFails) List(context.Context) ([]*domain.Agent, error) { return nil, errBoom }
+
+func TestAuthenticateUsesTokenHashLookup(t *testing.T) {
+	ctx := context.Background()
+	st := memory.NewStore()
+	svc := NewAgentService(listFails{st.Agents()}, "boot")
+	a, tok, err := svc.Create(ctx, human(grant("kb.*", domain.TierAllow)), NewAgent{Name: "bot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Authenticate(ctx, tok)
+	if err != nil || got == nil || got.ID != a.ID {
+		t.Fatalf("authenticate: %+v %v", got, err)
 	}
 }

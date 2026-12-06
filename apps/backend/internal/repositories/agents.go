@@ -13,6 +13,8 @@ type AgentRepository interface {
 	// Save upserts the agent and replaces its grants.
 	Save(ctx context.Context, agent *domain.Agent) error
 	FindByID(ctx context.Context, id string) (*domain.Agent, error)
+	// FindByTokenHash is an indexed lookup (token_hash is UNIQUE).
+	FindByTokenHash(ctx context.Context, tokenHash string) (*domain.Agent, error)
 	// List returns all agents (including revoked) oldest first, with grants.
 	List(ctx context.Context) ([]*domain.Agent, error)
 	// SetStatus reports whether an agent with that id existed.
