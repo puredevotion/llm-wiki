@@ -48,6 +48,7 @@ func normalizeSearchInput(input SearchInput) (SearchInput, error) {
 func registerSearchTool(server *mcpsdk.Server, logger *slog.Logger, searchSvc *services.SearchService) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.search",
+		Annotations: toolAnnotations("Search knowledge base", true),
 		Description: "Conceptual and keyword search over the knowledge base.",
 	}, searchToolHandler(logger, searchSvc))
 }

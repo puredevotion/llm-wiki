@@ -85,6 +85,7 @@ type TimelineOutput struct {
 func registerTimelineTools(server *mcpsdk.Server, logger *slog.Logger, timeSvc *services.TimelineService, agentToken string) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_timeline",
+		Annotations: toolAnnotations("Manage timeline events", false),
 		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs). Actions: record_event (needs event), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type).",
 	}, timelineToolHandler(logger, timeSvc, agentToken))
 }

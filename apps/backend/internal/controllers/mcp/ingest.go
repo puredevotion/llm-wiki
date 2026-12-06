@@ -30,6 +30,7 @@ type IngestOutput struct {
 func registerIngestTool(server *mcpsdk.Server, logger *slog.Logger, ingestion *services.IngestionService, agentToken string) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.ingest_summary",
+		Annotations: toolAnnotations("Ingest conversation summary", false),
 		Description: "Ingest a summarized conversation into the knowledge base. Requires a valid agent token.",
 	}, ingestToolHandler(logger, ingestion, agentToken))
 }

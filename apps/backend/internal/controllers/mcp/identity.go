@@ -58,6 +58,7 @@ type IdentityOutput struct {
 func registerIdentityTools(server *mcpsdk.Server, logger *slog.Logger, idSvc *services.IdentityService, agentToken string) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_identity",
+		Annotations: toolAnnotations("Manage people, agents and teams", false),
 		Description: "Create and link people, agents and teams. Actions: create_actor (needs actor), create_team (needs team), add_member (needs team_id, actor_id), set_manager (needs actor_id, target_id). Returns the new ID and a status.",
 	}, identityToolHandler(logger, idSvc, agentToken))
 }
