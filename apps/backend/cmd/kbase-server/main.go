@@ -13,6 +13,7 @@ import (
 	"llm-wiki/apps/backend/internal/config"
 	"llm-wiki/apps/backend/internal/controllers/rest"
 	"llm-wiki/apps/backend/internal/services"
+	"llm-wiki/apps/backend/internal/storage/activity"
 	"llm-wiki/apps/backend/internal/clients/embeddings"
 	"llm-wiki/apps/backend/internal/storage/graph"
 	"llm-wiki/apps/backend/internal/storage/turso"
@@ -95,9 +96,35 @@ func run() error {
 	if humanToken == "" {
 		logger.Warn("KBASE_HUMAN_TOKEN unset, default or equal to KBASE_AGENT_TOKEN: no bootstrap human principal; approvals cannot be decided until a human agent exists")
 	}
-	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken, services.WithHumanToken(humanToken))
-	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit())
-	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).WithAgents(agentSvc, gatewaySvc)
+	// Event-driven activity: services write domain events to the outbox in the
+	// same transaction as the audit/approval row; the projector below turns
+	// them into timeline entries and graph edges.
+	outbox := sqlStore.Events()
+	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken, services.WithHumanToken(humanToken),
+		services.WithActors(sqlStore.Actors()), services.WithAgentEvents(sqlStore, outbox))
+	if err := agentSvc.SyncBootstrapActors(ctx); err != nil {
+		return fmt.Errorf("bootstrap actors: %w", err)
+	}
+	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit()).WithEvents(sqlStore, outbox)
+	ingestion.WithEvents(outbox)
+	activitySvc := services.NewActivityService(activity.New(outbox, graphStore.Activity()))
+	// Projects and tasks write task.* and project.* domain events to the same
+	// outbox, in the same transaction as the write.
+	taskEvents := services.WithDomainEvents(sqlStore, outbox)
+	projectSvc := services.NewProjectService(sqlStore.Projects(), graphStore.Graph(), taskEvents)
+	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph(), taskEvents)
+	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gatewaySvc.CountPending)
+	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
+		WithAgents(agentSvc, gatewaySvc).
+		WithActivity(activitySvc).
+		WithTasks(projectSvc, taskSvc, overviewSvc)
+	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
+		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
+	projectorDone := make(chan struct{})
+	go func() {
+		defer close(projectorDone)
+		projector.Run(ctx)
+	}()
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           server.Handler(),
@@ -117,5 +144,12 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	return httpServer.Shutdown(shutdownCtx)
+	err = httpServer.Shutdown(shutdownCtx)
+	// The projector stops with ctx; wait so the stores are not closed under it.
+	select {
+	case <-projectorDone:
+	case <-shutdownCtx.Done():
+		logger.Warn("projector did not stop in time")
+	}
+	return err
 }

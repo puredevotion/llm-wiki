@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -51,6 +52,9 @@ type AgentService struct {
 	bootstrapHash string
 	humanHash     string
 	now           func() time.Time
+	actors        repositories.ActorRepository
+	tx            repositories.Transactor
+	events        repositories.EventPublisher
 }
 
 // AgentOption customises NewAgentService.
@@ -66,6 +70,70 @@ func WithHumanToken(token string) AgentOption {
 		}
 		s.humanHash = HashToken(token)
 	}
+}
+
+// WithActors links every agent to a domain.Actor row (same id), so activity
+// and the graph can name who did what.
+func WithActors(actors repositories.ActorRepository) AgentOption {
+	return func(s *AgentService, _ string) { s.actors = actors }
+}
+
+// WithAgentEvents makes Create and Revoke publish agent.created and
+// agent.revoked in the same transaction as the change.
+func WithAgentEvents(tx repositories.Transactor, pub repositories.EventPublisher) AgentOption {
+	return func(s *AgentService, _ string) { s.tx, s.events = tx, pub }
+}
+
+// actorFor is the identity-link row of an agent: machine agents are "agent"
+// actors, human principals are "person" actors.
+func actorFor(a *domain.Agent) *domain.Actor {
+	kind := "agent"
+	if a.IsHuman() {
+		kind = "person"
+	}
+	return &domain.Actor{ID: a.ID, Kind: kind, DisplayName: a.Name, CreatedAt: a.CreatedAt}
+}
+
+// SyncBootstrapActors saves actor rows for the configured bootstrap agents
+// (admin, owner). It is idempotent and meant to run at startup.
+func (s *AgentService) SyncBootstrapActors(ctx context.Context) error {
+	if s.actors == nil {
+		return nil
+	}
+	var boot []*domain.Agent
+	if s.bootstrapHash != "" {
+		boot = append(boot, s.bootstrapAgent())
+	}
+	if s.humanHash != "" {
+		boot = append(boot, s.humanAgent())
+	}
+	for _, a := range boot {
+		act := actorFor(a)
+		act.CreatedAt = s.now().UTC()
+		if err := s.actors.Save(ctx, act); err != nil {
+			return fmt.Errorf("save bootstrap actor %s: %w", a.ID, err)
+		}
+	}
+	return nil
+}
+
+// inTx runs fn atomically when events are enabled, else directly.
+func (s *AgentService) inTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if s.tx == nil || s.events == nil {
+		return fn(ctx)
+	}
+	return s.tx.WithTx(ctx, fn)
+}
+
+func (s *AgentService) publish(ctx context.Context, typ, actorID, subjectID string, payload map[string]any) error {
+	if s.events == nil {
+		return nil
+	}
+	b, _ := json.Marshal(payload)
+	return s.events.Publish(ctx, &domain.DomainEvent{
+		ID: randomHex(8), Type: typ, ActorID: actorID, SubjectID: subjectID, SubjectKind: "agent",
+		OccurredAt: s.now().UTC(), Payload: b,
+	})
 }
 
 // NewAgentService builds the service. An empty bootstrapToken disables the
@@ -186,7 +254,18 @@ func (s *AgentService) Create(ctx context.Context, creator *domain.Agent, req Ne
 	token := "kb_" + base64.RawURLEncoding.EncodeToString(mustRandom(32))
 	a := &domain.Agent{ID: randomHex(8), Name: name, Kind: kind, TokenHash: HashToken(token), Status: domain.AgentActive,
 		CreatedBy: creator.ID, CreatedAt: s.now().UTC(), Grants: req.Grants}
-	if err := s.repo.Save(ctx, a); err != nil {
+	err := s.inTx(ctx, func(ctx context.Context) error {
+		if err := s.repo.Save(ctx, a); err != nil {
+			return err
+		}
+		if s.actors != nil {
+			if err := s.actors.Save(ctx, actorFor(a)); err != nil {
+				return fmt.Errorf("save actor: %w", err)
+			}
+		}
+		return s.publish(ctx, domain.EventAgentCreated, creator.ID, a.ID, map[string]any{"name": a.Name, "kind": string(a.Kind), "grants": len(a.Grants)})
+	})
+	if err != nil {
 		return nil, "", err
 	}
 	return a, token, nil
@@ -303,12 +382,14 @@ func (s *AgentService) Revoke(ctx context.Context, actor *domain.Agent, id strin
 	if reservedName(id) {
 		return fmt.Errorf("%w: bootstrap agents are controlled by KBASE_AGENT_TOKEN / KBASE_HUMAN_TOKEN and cannot be revoked here", ErrInvalidAgent)
 	}
-	ok, err := s.repo.SetStatus(ctx, id, domain.AgentRevoked)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fmt.Errorf("%w: %q", ErrAgentNotFound, id)
-	}
-	return nil
+	return s.inTx(ctx, func(ctx context.Context) error {
+		ok, err := s.repo.SetStatus(ctx, id, domain.AgentRevoked)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("%w: %q", ErrAgentNotFound, id)
+		}
+		return s.publish(ctx, domain.EventAgentRevoked, actor.ID, id, map[string]any{})
+	})
 }

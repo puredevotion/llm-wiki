@@ -64,7 +64,10 @@ func (s *Server) withCapability(capability string, h agentHandler) http.HandlerF
 		if decision.Effect != policy.Allow {
 			decision.Effect = policy.Deny
 		}
-		record := s.auditor(r, agent, capability, decision.Effect.String())
+		// Domain events written by the handler share the audit rows' request id.
+		requestID := services.NewRequestID()
+		r = r.WithContext(services.WithCall(r.Context(), services.CallInfo{AgentID: agent.ID, RequestID: requestID}))
+		record := s.auditor(r, agent, capability, decision.Effect.String(), requestID)
 		if decision.Effect != policy.Allow {
 			_ = record("denied")
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -87,7 +90,7 @@ func (s *Server) withCapability(capability string, h agentHandler) http.HandlerF
 // auditor returns a function that appends one audit row per call phase.
 // Only query parameter names and value shapes are recorded, never bodies or
 // values. Writes outlive the request context.
-func (s *Server) auditor(r *http.Request, agent *domain.Agent, capability, decision string) func(result string) error {
+func (s *Server) auditor(r *http.Request, agent *domain.Agent, capability, decision, requestID string) func(result string) error {
 	q := map[string]string{}
 	for k := range r.URL.Query() {
 		q[k] = r.URL.Query().Get(k)
@@ -99,7 +102,7 @@ func (s *Server) auditor(r *http.Request, agent *domain.Agent, capability, decis
 		pattern = rest
 	}
 	base := domain.AuditEntry{AgentID: agent.ID, Tool: r.Method + " " + pattern, Capability: capability, Decision: decision,
-		ArgsHash: hash, ArgsSummary: summary, RequestID: services.NewRequestID()}
+		ArgsHash: hash, ArgsSummary: summary, RequestID: requestID}
 	ctx := context.WithoutCancel(r.Context())
 	return func(result string) error {
 		row := base

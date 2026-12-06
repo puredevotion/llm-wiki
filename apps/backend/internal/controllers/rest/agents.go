@@ -23,10 +23,17 @@ func (s *Server) WithAgents(agents *services.AgentService, gateway *services.Gat
 }
 
 func (s *Server) mcpOptions() []mcpcontroller.Option {
-	if s.agents == nil || s.gateway == nil {
-		return nil
+	var opts []mcpcontroller.Option
+	if s.activity != nil {
+		opts = append(opts, mcpcontroller.WithActivity(s.activity))
 	}
-	return []mcpcontroller.Option{mcpcontroller.WithGate(&mcpcontroller.Gate{Agents: s.agents, Gateway: s.gateway})}
+	if s.projectSvc != nil && s.taskSvc != nil {
+		opts = append(opts, mcpcontroller.WithTasks(s.projectSvc, s.taskSvc))
+	}
+	if s.agents == nil || s.gateway == nil {
+		return opts
+	}
+	return append(opts, mcpcontroller.WithGate(&mcpcontroller.Gate{Agents: s.agents, Gateway: s.gateway}))
 }
 
 func (s *Server) registerAgentRoutes(mux *http.ServeMux) {

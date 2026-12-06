@@ -26,7 +26,12 @@ type Gate struct {
 // Option customises NewHandler and the server factory.
 type Option func(*options)
 
-type options struct{ gate *Gate }
+type options struct {
+	gate     *Gate
+	activity *services.ActivityService
+	projects *services.ProjectService
+	tasks    *services.TaskService
+}
 
 // WithGate turns on per-agent authentication, policy, approvals and audit.
 // Without it the handler keeps the legacy single shared bearer token.
@@ -86,8 +91,22 @@ func capabilityFor(tool string, args map[string]any) string {
 			return "kb.timeline:read"
 		}
 		return "kb.timeline:write"
+	case "kb.manage_project":
+		if a, _ := args["action"].(string); a == actionGet || a == actionList {
+			return "kb.projects:read"
+		}
+		return "kb.projects:write"
+	case "kb.manage_task":
+		if a, _ := args["action"].(string); a == actionGet {
+			return "kb.tasks:read"
+		}
+		return "kb.tasks:write"
+	case "kb.list_tasks":
+		return "kb.tasks:read"
 	case "kb.manage_identity":
 		return "kb.identity:write"
+	case "kb.activity":
+		return policy.CapActivityRead
 	case "kb.list_approvals":
 		return policy.CapApprovalsRead
 	case "kb.audit_log":
@@ -143,6 +162,11 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 	// disconnect can never skip them. Each write is its own row (the log is
 	// append-only); rows of one call share RequestID.
 	auditCtx := context.WithoutCancel(ctx)
+	// Services attribute what they record (domain events) to this agent and
+	// request.
+	if agent != nil {
+		ctx = services.WithCall(ctx, services.CallInfo{AgentID: agent.ID, RequestID: entry.RequestID})
+	}
 	record := func(result string) error {
 		row := *entry
 		row.ID, row.CreatedAt, row.ResultStatus = "", time.Time{}, result

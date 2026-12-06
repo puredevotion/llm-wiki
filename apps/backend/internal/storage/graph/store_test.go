@@ -87,6 +87,70 @@ func TestGraphRepo(t *testing.T) {
 	})
 }
 
+func TestGraphRejectsUnsafeIdentifiers(t *testing.T) {
+	store, cleanup := setupTestGraph(t)
+	defer cleanup()
+	repo := store.Graph()
+	ctx := context.Background()
+	if err := repo.UpsertNode(ctx, "x", "Task) DETACH DELETE (n", nil); err == nil {
+		t.Error("unsafe label accepted")
+	}
+	if err := repo.UpsertNode(ctx, "x", "Task", map[string]any{"title}) //": "v"}); err == nil {
+		t.Error("unsafe property name accepted")
+	}
+	if err := repo.CreateRelationship(ctx, "a", "Task", "b", "Project", "IN_PROJECT]->(b) DELETE (a"); err == nil {
+		t.Error("unsafe relationship type accepted")
+	}
+}
+
+func TestTaskNodesAndEdges(t *testing.T) {
+	store, cleanup := setupTestGraph(t)
+	defer cleanup()
+	repo := store.Graph()
+	ctx := context.Background()
+
+	// A quote in a title must not break (or inject into) the query.
+	title := `Call Bob's team \ re: "plan"' }) DETACH DELETE (n`
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(repo.UpsertNode(ctx, "proj1", "Project", map[string]any{"name": "Launch"}))
+	must(repo.UpsertNode(ctx, "alice", "Person", map[string]any{"name": "Alice"}))
+	must(repo.UpsertNode(ctx, "task1", "Task", map[string]any{"title": title, "status": "next"}))
+	must(repo.UpsertNode(ctx, "task1", "Task", map[string]any{"title": title + "!", "status": "done"}))
+	must(repo.CreateRelationship(ctx, "task1", "Task", "proj1", "Project", "IN_PROJECT"))
+	must(repo.CreateRelationship(ctx, "task1", "Task", "alice", "Person", "ASSIGNED_TO"))
+	must(repo.CreateRelationship(ctx, "task1", "Task", "alice", "Person", "WAITING_ON"))
+
+	data, err := repo.FetchGraph(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, n := range data.Nodes {
+		if n.ID == "task1" && n.Label == "Task" && n.Name == title+"!" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("task node with its title must be fetched: %+v", data.Nodes)
+	}
+	rels := map[string]bool{}
+	for _, l := range data.Links {
+		if l.Source == "task1" {
+			rels[l.Type+"->"+l.Target] = true
+		}
+	}
+	for _, want := range []string{"IN_PROJECT->proj1", "ASSIGNED_TO->alice", "WAITING_ON->alice"} {
+		if !rels[want] {
+			t.Errorf("missing edge %s in %v", want, rels)
+		}
+	}
+}
+
 func TestSystemConfigFromOptions(t *testing.T) {
 	cfg := systemConfig(Options{BufferPoolBytes: 64 << 20, MaxThreads: 1, MaxDBBytes: 1 << 30})
 	if cfg.BufferPoolSize != 64<<20 || cfg.MaxNumThreads != 1 || cfg.MaxDbSize != 1<<30 {

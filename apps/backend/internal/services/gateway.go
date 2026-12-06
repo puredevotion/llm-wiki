@@ -53,10 +53,29 @@ type GatewayService struct {
 	audit     repositories.AuditRepository
 	ttl       time.Duration
 	now       func() time.Time
+	tx        repositories.Transactor
+	events    repositories.EventPublisher
 
 	mu       sync.RWMutex
 	executor Executor
 	lookup   AgentLookup
+}
+
+// WithEvents turns on domain events: every audit row, approval and approval
+// decision is written to the outbox in the same transaction as the row it
+// describes. Without it the gateway only audits (events are optional so
+// existing wiring keeps working).
+func (g *GatewayService) WithEvents(tx repositories.Transactor, pub repositories.EventPublisher) *GatewayService {
+	g.tx, g.events = tx, pub
+	return g
+}
+
+// inTx runs fn atomically when events are enabled, else directly.
+func (g *GatewayService) inTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if g.tx == nil || g.events == nil {
+		return fn(ctx)
+	}
+	return g.tx.WithTx(ctx, fn)
 }
 
 // SetAgentLookup installs the function used to reload the requester before
@@ -135,31 +154,108 @@ func (g *GatewayService) Park(ctx context.Context, agent *domain.Agent, tool, ca
 		ID: randomHex(8), AgentID: agent.ID, Tool: tool, Capability: capability,
 		Args: args, ArgsHash: hash, Status: domain.ApprovalPending, CreatedAt: now, ExpiresAt: now.Add(g.ttl),
 	}
-	if err := g.approvals.Create(ctx, a); err != nil {
+	requestID := ""
+	if info, ok := CallFrom(ctx); ok {
+		requestID = info.RequestID
+	}
+	err := g.inTx(ctx, func(ctx context.Context) error {
+		if err := g.approvals.Create(ctx, a); err != nil {
+			return err
+		}
+		if g.events == nil {
+			return nil
+		}
+		return g.events.Publish(ctx, &domain.DomainEvent{
+			ID: randomHex(8), Type: domain.EventApprovalRequested, ActorID: agent.ID, SubjectID: a.ID, SubjectKind: "approval",
+			OccurredAt: now, RequestID: requestID,
+			Payload: mustJSON(map[string]any{"tool": tool, "capability": capability, "args_hash": hash, "expires_at": a.ExpiresAt, "agent_id": agent.ID}),
+		})
+	})
+	if err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-// expire moves stale pending approvals to expired and audits each one once.
-func (g *GatewayService) expire(ctx context.Context) error {
-	expired, err := g.approvals.ExpirePending(ctx, g.now())
-	if err != nil {
-		return err
-	}
-	for _, a := range expired {
-		g.recordDecision(ctx, a, "expired", "expired", SystemDecider)
-	}
-	return nil
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
 }
 
-// recordDecision appends the audit row of an approval decision. It outlives
-// the request context; a failure is returned to nobody but is never silent
-// in the approval itself (status and decided_by are stored there too).
+// expire moves stale pending approvals to expired and audits each one once.
+func (g *GatewayService) expire(ctx context.Context) error {
+	// State change, audit rows and events commit together: when an event
+	// cannot be written the approvals stay pending and expire on the next
+	// call.
+	return g.inTx(context.WithoutCancel(ctx), func(ctx context.Context) error {
+		expired, err := g.approvals.ExpirePending(ctx, g.now())
+		if err != nil {
+			return err
+		}
+		for _, a := range expired {
+			if g.events != nil {
+				if err := g.recordDecisionErr(ctx, a, "expired", "expired", SystemDecider); err != nil {
+					return err
+				}
+				continue
+			}
+			g.recordDecision(ctx, a, "expired", "expired", SystemDecider)
+		}
+		return nil
+	})
+}
+
+// recordDecision appends the audit row (and event) of an approval decision.
+// It outlives the request context; a failure is returned to nobody but is
+// never silent in the approval itself (status and decided_by are stored there
+// too).
 func (g *GatewayService) recordDecision(ctx context.Context, a *domain.Approval, decision, result, by string) {
-	_ = g.Record(context.WithoutCancel(ctx), &domain.AuditEntry{
+	_ = g.recordDecisionErr(context.WithoutCancel(ctx), a, decision, result, by)
+}
+
+// recordDecisionErr writes the decision's audit row and domain event in one
+// transaction (joining one already in ctx).
+func (g *GatewayService) recordDecisionErr(ctx context.Context, a *domain.Approval, decision, result, by string) error {
+	e := &domain.AuditEntry{
 		AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: decision,
 		ArgsHash: a.ArgsHash, ResultStatus: result, RequestID: NewRequestID(), ApprovalID: a.ID, DecidedBy: by,
+	}
+	return g.write(ctx, e, decisionEvent(a, decision, result, by))
+}
+
+// decisionEvent maps a decision audit row to its domain event: the first row
+// of a decision (approved/denied/expired) is approval.decided, the post
+// execution row of an approved call is approval.executed.
+func decisionEvent(a *domain.Approval, decision, result, by string) *domain.DomainEvent {
+	typ := domain.EventApprovalDecided
+	if decision == "approved" && result != "approved" {
+		typ = domain.EventApprovalExecuted
+	}
+	return &domain.DomainEvent{
+		Type: typ, ActorID: by, SubjectID: a.ID, SubjectKind: "approval",
+		Payload: mustJSON(map[string]any{"decision": decision, "result": result, "tool": a.Tool, "capability": a.Capability, "agent_id": a.AgentID, "approval_id": a.ID}),
+	}
+}
+
+// write appends the audit row and, when events are enabled and ev is not
+// nil, the event, atomically. The event takes its time and request id from
+// the audit row.
+func (g *GatewayService) write(ctx context.Context, e *domain.AuditEntry, ev *domain.DomainEvent) error {
+	if e.ID == "" {
+		e.ID = randomHex(8)
+	}
+	if e.CreatedAt.IsZero() {
+		e.CreatedAt = g.now().UTC()
+	}
+	if g.events == nil || ev == nil {
+		return g.audit.Append(ctx, e)
+	}
+	ev.ID, ev.OccurredAt, ev.RequestID = randomHex(8), e.CreatedAt, e.RequestID
+	return g.inTx(ctx, func(ctx context.Context) error {
+		if err := g.audit.Append(ctx, e); err != nil {
+			return err
+		}
+		return g.events.Publish(ctx, ev)
 	})
 }
 
@@ -169,6 +265,16 @@ func (g *GatewayService) ListApprovals(ctx context.Context, status domain.Approv
 		return nil, err
 	}
 	return g.approvals.List(ctx, status, clampLimit(limit))
+}
+
+// CountPending returns how many approvals still await a decision, after
+// expiring stale ones.
+func (g *GatewayService) CountPending(ctx context.Context) (int, error) {
+	if err := g.expire(ctx); err != nil {
+		return 0, err
+	}
+	list, err := g.approvals.List(ctx, domain.ApprovalPending, 0)
+	return len(list), err
 }
 
 // Decide approves or denies a pending call. Only a human principal may
@@ -205,7 +311,29 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 			status = domain.ApprovalDenied
 		}
 	}
-	won, err := g.approvals.Decide(ctx, id, status, decider.ID, g.now().UTC())
+	var won bool
+	if approve && rejectReason == "" {
+		won, err = g.approvals.Decide(ctx, id, status, decider.ID, g.now().UTC())
+	} else {
+		// Denials: the state change, its audit row and its event commit
+		// together.
+		result := "denied"
+		if rejectReason != "" {
+			result = "rejected_policy"
+		}
+		err = g.inTx(context.WithoutCancel(ctx), func(ctx context.Context) error {
+			var derr error
+			if won, derr = g.approvals.Decide(ctx, id, status, decider.ID, g.now().UTC()); derr != nil || !won {
+				return derr
+			}
+			if rejectReason != "" {
+				if derr = g.approvals.SetResult(ctx, id, result); derr != nil {
+					return derr
+				}
+			}
+			return g.recordDecisionErr(ctx, a, "denied", result, decider.ID)
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -213,12 +341,10 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		return nil, fmt.Errorf("%w (status %s)", ErrNotPending, a.Status)
 	}
 	if rejectReason != "" {
-		_ = g.approvals.SetResult(ctx, id, "rejected_policy")
-		g.recordDecision(ctx, a, "denied", "rejected_policy", decider.ID)
 		return nil, fmt.Errorf("%w: %s", ErrRequesterNotAuthorized, rejectReason)
 	}
 	if !approve {
-		g.recordDecision(ctx, a, "denied", "denied", decider.ID)
+		return g.approvals.FindByID(ctx, id)
 	}
 	if approve {
 		a, err = g.approvals.FindByID(ctx, id)
@@ -238,7 +364,9 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		exec := g.executor
 		g.mu.RUnlock()
 		if exec != nil {
-			result = exec(ctx, a)
+			// The call runs as its requester so services attribute what it
+			// does (for example an ingestion) to that agent.
+			result = exec(WithCall(ctx, CallInfo{AgentID: a.AgentID, RequestID: "exec_" + a.ID}), a)
 		}
 		if err := g.approvals.SetResult(ctx, id, result); err != nil {
 			return nil, err
@@ -248,15 +376,33 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 	return g.approvals.FindByID(ctx, id)
 }
 
-// Record appends an audit row, filling id and timestamp.
+// emitsToolCalled reports whether an audit row also becomes an
+// agent.tool_called event. "attempt" rows are the fail-closed preflight of a
+// call that gets its own result row, and successful reads (for example the
+// web UI polling) would flood the activity feed and timeline; both stay in
+// the audit log only. Denied and failed reads are still events.
+func emitsToolCalled(e *domain.AuditEntry) bool {
+	if e.ResultStatus == "attempt" {
+		return false
+	}
+	return !(strings.HasSuffix(e.Capability, ":read") && e.ResultStatus == "ok")
+}
+
+// Record appends an audit row, filling id and timestamp, and (with events
+// enabled) the agent.tool_called event in the same transaction; see
+// emitsToolCalled for which rows emit.
 func (g *GatewayService) Record(ctx context.Context, e *domain.AuditEntry) error {
-	if e.ID == "" {
-		e.ID = randomHex(8)
+	var ev *domain.DomainEvent
+	if e.AgentID != "" && emitsToolCalled(e) {
+		ev = &domain.DomainEvent{
+			Type: domain.EventAgentToolCalled, ActorID: e.AgentID, SubjectID: e.Tool, SubjectKind: "tool",
+			Payload: mustJSON(map[string]any{
+				"tool": e.Tool, "capability": e.Capability, "decision": e.Decision, "result": e.ResultStatus,
+				"args_hash": e.ArgsHash, "args_summary": e.ArgsSummary, "approval_id": e.ApprovalID,
+			}),
+		}
 	}
-	if e.CreatedAt.IsZero() {
-		e.CreatedAt = g.now().UTC()
-	}
-	return g.audit.Append(ctx, e)
+	return g.write(ctx, e, ev)
 }
 
 func (g *GatewayService) ListAudit(ctx context.Context, agentID string, limit int) ([]*domain.AuditEntry, error) {

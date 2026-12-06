@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	lb "github.com/LadybugDB/go-ladybug"
@@ -12,6 +13,15 @@ import (
 
 type Store struct {
 	db *lb.Database
+}
+
+// identRe matches labels, relationship types and property names; they are
+// interpolated into queries, so anything else is refused.
+var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// cypherString escapes a value for use inside a single-quoted Cypher string.
+func cypherString(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`).Replace(s)
 }
 
 // Options bound LadybugDB's resource use. Zero fields fall back to
@@ -92,10 +102,25 @@ func (s *Store) Migrate(ctx context.Context) error {
 		"CREATE REL TABLE PRECEDES(FROM Event TO Event)",
 		"CREATE REL TABLE FOLLOWS(FROM Event TO Event)",
 		"CREATE REL TABLE REFERS_TO(FROM Event TO Zettel)",
+		// Phase 1.5: tasks. Actors are Person nodes.
+		"CREATE NODE TABLE Task(id STRING, title STRING, status STRING, PRIMARY KEY (id))",
+		"CREATE REL TABLE IN_PROJECT(FROM Task TO Project)",
+		"CREATE REL TABLE ASSIGNED_TO(FROM Task TO Person)",
+		"CREATE REL TABLE WAITING_ON(FROM Task TO Person)",
+		// Activity projection (who did what, when, to what).
+		"CREATE NODE TABLE Actor(id STRING, name STRING, kind STRING, PRIMARY KEY (id))",
+		"CREATE NODE TABLE Action(id STRING, title STRING, type STRING, occurred_at STRING, PRIMARY KEY (id))",
+		"CREATE NODE TABLE Approval(id STRING, tool STRING, status STRING, PRIMARY KEY (id))",
+		"CREATE REL TABLE PERFORMED(FROM Actor TO Action)",
+		"CREATE REL TABLE `ON`(FROM Action TO Zettel, FROM Action TO Source, FROM Action TO Project, FROM Action TO Task, FROM Action TO Topic, FROM Action TO Person, FROM Action TO Actor, FROM Action TO Approval)",
+		"CREATE REL TABLE REQUESTED_APPROVAL(FROM Action TO Approval)",
+		"CREATE REL TABLE DECIDED(FROM Actor TO Approval)",
+		"CREATE REL TABLE EXECUTED_AS(FROM Approval TO Action)",
+		"CREATE REL TABLE CREATED(FROM Actor TO Actor)",
 	}
 
 	for _, q := range schemaQueries {
-		_, err := conn.Query(q)
+		err := run(conn, q)
 		if err != nil {
 			// Ignore if table already exists
 			if !strings.Contains(err.Error(), "already exists") {
@@ -112,6 +137,25 @@ func (s *Store) Graph() repositories.GraphRepository {
 
 type graphRepo struct{ *Store }
 
+// run executes a statement whose result is not read and releases the result
+// immediately. Leaving it to the finalizer can destroy it after the database
+// is closed, which crashes the process.
+func run(conn *lb.Connection, query string) error {
+	res, err := conn.Query(query)
+	if err != nil {
+		return err
+	}
+	res.Close()
+	return nil
+}
+
+// lit escapes v for use inside a single-quoted Cypher string literal.
+func lit(v any) string {
+	s := fmt.Sprint(v)
+	s = strings.ReplaceAll(s, "\\", "\\\\")
+	return strings.ReplaceAll(s, "'", "\\'")
+}
+
 func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties map[string]any) error {
 	conn, err := lb.OpenConnection(r.db)
 	if err != nil {
@@ -119,14 +163,20 @@ func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties
 	}
 	defer conn.Close()
 
+	if !identRe.MatchString(label) {
+		return fmt.Errorf("invalid node label %q", label)
+	}
 	props := make([]string, 0, len(properties)+1)
-	props = append(props, fmt.Sprintf("id: '%s'", id))
+	props = append(props, fmt.Sprintf("id: '%s'", cypherString(id)))
 	for k, v := range properties {
-		props = append(props, fmt.Sprintf("%s: '%v'", k, v))
+		if !identRe.MatchString(k) {
+			return fmt.Errorf("invalid property name %q", k)
+		}
+		props = append(props, fmt.Sprintf("%s: '%s'", k, cypherString(fmt.Sprint(v))))
 	}
 	query := fmt.Sprintf("CREATE (:%s {%s})", label, strings.Join(props, ", "))
 
-	_, err = conn.Query(query)
+	err = run(conn, query)
 	if err != nil {
 		errLower := strings.ToLower(err.Error())
 		// Check for missing property error as well to improve coverage
@@ -137,11 +187,11 @@ func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties
 			// Update properties if node exists
 			updateProps := make([]string, 0, len(properties))
 			for k, v := range properties {
-				updateProps = append(updateProps, fmt.Sprintf("n.%s = '%v'", k, v))
+				updateProps = append(updateProps, fmt.Sprintf("n.%s = '%s'", k, cypherString(fmt.Sprint(v))))
 			}
 			if len(updateProps) > 0 {
-				updateQuery := fmt.Sprintf("MATCH (n:%s {id: '%s'}) SET %s", label, id, strings.Join(updateProps, ", "))
-				_, err = conn.Query(updateQuery)
+				updateQuery := fmt.Sprintf("MATCH (n:%s {id: '%s'}) SET %s", label, cypherString(id), strings.Join(updateProps, ", "))
+				err = run(conn, updateQuery)
 				return err
 			}
 			return nil
@@ -158,8 +208,13 @@ func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, t
 	}
 	defer conn.Close()
 
-	query := fmt.Sprintf("MATCH (a:%s {id: '%s'}), (b:%s {id: '%s'}) CREATE (a)-[:%s]->(b)", fromLabel, fromID, toLabel, toID, relType)
-	_, err = conn.Query(query)
+	for _, ident := range []string{fromLabel, toLabel, relType} {
+		if !identRe.MatchString(ident) {
+			return fmt.Errorf("invalid label or relationship type %q", ident)
+		}
+	}
+	query := fmt.Sprintf("MATCH (a:%s {id: '%s'}), (b:%s {id: '%s'}) MERGE (a)-[:`%s`]->(b)", fromLabel, cypherString(fromID), toLabel, cypherString(toID), relType)
+	err = run(conn, query)
 	if err != nil {
 		return fmt.Errorf("failed to create relationship %s:%s -> %s:%s [%s]: %w", fromLabel, fromID, toLabel, toID, relType, err)
 	}
@@ -191,6 +246,7 @@ func (r *graphRepo) FetchGraph(ctx context.Context) (*domain.GraphData, error) {
 		{"Source", "title"},
 		{"Zettel", "title"},
 		{"Event", "title"},
+		{"Task", "title"},
 	}
 
 	for _, t := range tables {
@@ -218,6 +274,11 @@ func (r *graphRepo) FetchGraph(ctx context.Context) (*domain.GraphData, error) {
 		res.Close()
 	}
 
+	listed := make(map[string]bool, len(data.Nodes))
+	for _, n := range data.Nodes {
+		listed[n.ID] = true
+	}
+
 	// 2. Fetch Relationships
 	relQuery := "MATCH (a)-[r]->(b) RETURN a.id, b.id, label(r)"
 	res, err := conn.Query(relQuery)
@@ -234,6 +295,11 @@ func (r *graphRepo) FetchGraph(ctx context.Context) (*domain.GraphData, error) {
 			dst, _ := dstVal.(string)
 			rType, _ := typeVal.(string)
 			
+			// Activity nodes (Actor, Action, Approval) are not part of the
+			// visualisation: drop links that would dangle.
+			if !listed[src] || !listed[dst] {
+				continue
+			}
 			data.Links = append(data.Links, domain.GraphLink{
 				Source: src,
 				Target: dst,

@@ -1,0 +1,213 @@
+// Seed data for the mock backend (VITE_API_MOCK=1, unit tests and the Playwright e2e). Dates are
+// relative to `now` so "overdue" and "due today" always exist, whenever the app is opened.
+import type { ActivityEntry, Actor, Approval, Project, Task, Team } from "../lib/schemas";
+
+export interface Fixtures {
+  projects: Project[];
+  tasks: Task[];
+  actors: Actor[];
+  teams: Team[];
+  approvals: Approval[];
+  activity: ActivityEntry[];
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+export function seedFixtures(now: Date): Fixtures {
+  const at = (offsetMs: number): string => new Date(now.getTime() + offsetMs).toISOString();
+  const created = at(-30 * DAY);
+
+  const actors: Actor[] = [
+    { id: "actor-ada", kind: "person", name: "Ada Lovelace", metadata: {}, created_at: created },
+    { id: "actor-grace", kind: "person", name: "Grace Hopper", metadata: {}, created_at: created },
+    { id: "actor-claude", kind: "agent", name: "Claude Code", metadata: {}, created_at: created },
+  ];
+  const teams: Team[] = [
+    {
+      id: "team-platform",
+      org_id: "org-home",
+      name: "Platform",
+      metadata: {},
+      created_at: created,
+      updated_at: created,
+    },
+  ];
+
+  const project = (
+    id: string,
+    name: string,
+    status: Project["status"],
+    description: string,
+  ): Project => ({
+    id,
+    name,
+    status,
+    description,
+    metadata: {},
+    created_at: created,
+    updated_at: at(-DAY),
+  });
+  const projects: Project[] = [
+    project(
+      "proj-homelab",
+      "Homelab migration",
+      "active",
+      "Move services to the new rack and document the network.",
+    ),
+    project("proj-wiki", "Knowledge base", "active", "Phase 1.5: web UI, tasks and projects."),
+    project("proj-garden", "Garden", "paused", "Spring planting plan."),
+  ];
+
+  let position = 0;
+  const task = (
+    id: string,
+    title: string,
+    status: Task["status"],
+    extra: Partial<Task> = {},
+  ): Task => {
+    position += 10;
+    const base: Task = {
+      id,
+      title,
+      notes: "",
+      status,
+      position,
+      created_at: at(-10 * DAY),
+      updated_at: at(-DAY),
+    };
+    return { ...base, ...extra };
+  };
+  const tasks: Task[] = [
+    task("task-1", "Triage inbox notes from the weekend", "inbox"),
+    task("task-2", "Look into passkeys for the web UI", "inbox", {
+      project_id: "proj-wiki",
+      context: "@computer",
+    }),
+    task("task-3", "Write the VLAN plan", "next", {
+      project_id: "proj-homelab",
+      assignee_actor_id: "actor-ada",
+      context: "@computer",
+      due_at: at(-2 * DAY),
+    }),
+    task("task-4", "Order patch cables", "next", {
+      project_id: "proj-homelab",
+      assignee_actor_id: "actor-grace",
+      context: "@errands",
+      due_at: at(2 * HOUR),
+    }),
+    task("task-5", "Review the task REST contract", "next", {
+      project_id: "proj-wiki",
+      assignee_actor_id: "actor-claude",
+      context: "@computer",
+      due_at: at(3 * DAY),
+    }),
+    task("task-6", "Vendor reply on rack rails", "waiting", {
+      project_id: "proj-homelab",
+      waiting_on_actor_id: "actor-grace",
+      context: "@phone",
+    }),
+    task("task-7", "Learn about GTD weekly review", "someday"),
+    task("task-8", "Pick seeds for spring", "someday", {
+      project_id: "proj-garden",
+      context: "@home",
+    }),
+    task("task-9", "Set up the install prompt", "done", {
+      project_id: "proj-wiki",
+      assignee_actor_id: "actor-ada",
+      completed_at: at(-DAY),
+    }),
+  ];
+
+  const approvals: Approval[] = [
+    {
+      id: "appr-1",
+      agent_id: "actor-claude",
+      tool: "gmail.send",
+      capability: "gmail.send",
+      args: { to: "landlord@example.com", subject: "Rack delivery window" },
+      status: "pending",
+      created_at: at(-HOUR),
+      expires_at: at(23 * HOUR),
+    },
+    {
+      id: "appr-2",
+      agent_id: "actor-claude",
+      tool: "whatsapp.send",
+      capability: "whatsapp.send",
+      args: { to: "+31000000000", text: "Running late" },
+      status: "approved",
+      created_at: at(-2 * DAY),
+      expires_at: at(-DAY),
+      decided_by: "actor-ada",
+      decided_at: at(-2 * DAY + HOUR),
+    },
+  ];
+
+  const event = (
+    id: string,
+    type: string,
+    actor: Actor,
+    kind: string,
+    subjectId: string,
+    summary: string,
+    ago: number,
+    related: ActivityEntry["related"] = [],
+  ): ActivityEntry => ({
+    id,
+    type,
+    actor_id: actor.id,
+    actor_name: actor.name,
+    subject_kind: kind,
+    subject_id: subjectId,
+    occurred_at: at(-ago),
+    request_id: `req-${id}`,
+    summary,
+    related,
+  });
+  const [ada, grace, claude] = actors;
+  if (!ada || !grace || !claude) throw new Error("fixtures: actors missing");
+  const activity: ActivityEntry[] = [
+    event(
+      "ev-1",
+      "task.completed",
+      ada,
+      "task",
+      "task-9",
+      "Completed 'Set up the install prompt'",
+      3 * HOUR,
+      [{ kind: "project", id: "proj-wiki", name: "Knowledge base" }],
+    ),
+    event(
+      "ev-2",
+      "task.created",
+      claude,
+      "task",
+      "task-5",
+      "Created 'Review the task REST contract'",
+      5 * HOUR,
+      [{ kind: "project", id: "proj-wiki", name: "Knowledge base" }],
+    ),
+    event(
+      "ev-3",
+      "approval.requested",
+      claude,
+      "approval",
+      "appr-1",
+      "Requested approval for gmail.send",
+      HOUR,
+    ),
+    event(
+      "ev-4",
+      "task.moved",
+      grace,
+      "task",
+      "task-6",
+      "Moved 'Vendor reply on rack rails' to Waiting",
+      DAY,
+      [{ kind: "project", id: "proj-homelab", name: "Homelab migration" }],
+    ),
+  ];
+
+  return { projects, tasks, actors, teams, approvals, activity };
+}

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -26,6 +27,10 @@ type Config struct {
 	GraphBufferPoolBytes uint64
 	GraphMaxThreads      uint64
 	GraphMaxDBBytes      uint64
+
+	// ProjectorInterval (KBASE_PROJECTOR_INTERVAL_MS) is how often the
+	// activity projector polls the domain-event outbox.
+	ProjectorInterval time.Duration
 }
 
 // DefaultAgentToken is the well-known development token. It is only accepted
@@ -84,6 +89,8 @@ func FromEnv() Config {
 		GraphBufferPoolBytes: envUint("KBASE_GRAPH_BUFFER_MB", 128) << 20,
 		GraphMaxThreads:      envUint("KBASE_GRAPH_MAX_THREADS", 2),
 		GraphMaxDBBytes:      envUint("KBASE_GRAPH_MAX_DB_MB", 2048) << 20,
+
+		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}
 }
 

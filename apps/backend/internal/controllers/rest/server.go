@@ -11,6 +11,7 @@ import (
 	"llm-wiki/apps/backend/internal/config"
 	mcpcontroller "llm-wiki/apps/backend/internal/controllers/mcp"
 	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/policy"
 	"llm-wiki/apps/backend/internal/services"
 )
 
@@ -25,6 +26,11 @@ type Server struct {
 	graphSvc  *services.GraphService
 	agents    *services.AgentService
 	gateway   *services.GatewayService
+	activity  *services.ActivityService
+
+	projectSvc  *services.ProjectService
+	taskSvc     *services.TaskService
+	overviewSvc *services.OverviewService
 }
 
 func NewServer(cfg config.Config, logger *slog.Logger, ingestion *services.IngestionService, searchSvc *services.SearchService, syncSvc *services.SyncService, idSvc *services.IdentityService, timeSvc *services.TimelineService, graphSvc *services.GraphService) *Server {
@@ -270,6 +276,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/healthz", s.health)
 	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc, s.mcpOptions()...))
 	s.registerAgentRoutes(mux)
+	s.registerTaskRoutes(mux)
 
 	// Every application route is behind the capability guard and audited;
 	// only / and /healthz are open.
@@ -284,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/organizations", s.guard("kb.identity:read", s.getOrganizations))
 	mux.HandleFunc("/api/v1/zettels/", s.guard("kb.search:read", s.getZettel))
 	mux.HandleFunc("/api/v1/events/", s.guard("kb.timeline:read", s.getEvent))
+	mux.HandleFunc("/api/v1/activity", s.guard(policy.CapActivityRead, s.getActivity))
 	mux.HandleFunc("/api//", s.notFound)
 
 	return requestLogger(s.logger, mux)

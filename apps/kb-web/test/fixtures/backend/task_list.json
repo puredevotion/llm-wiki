@@ -1,0 +1,22 @@
+[
+  {
+    "id": "task_adef2685eca9fb57",
+    "title": "Draft page",
+    "notes": "",
+    "status": "inbox",
+    "project_id": "proj_d597ae1438b68fa0",
+    "due_at": "2020-01-01T00:00:00Z",
+    "position": 0,
+    "created_at": "2026-12-06T12:20:09.98457123Z",
+    "updated_at": "2026-12-06T12:20:09.98457123Z"
+  },
+  {
+    "id": "task_a4c60dafaa4bfd4f",
+    "title": "Second",
+    "notes": "",
+    "status": "inbox",
+    "position": 1,
+    "created_at": "2026-12-06T12:20:10.059803683Z",
+    "updated_at": "2026-12-06T12:20:10.059803683Z"
+  }
+]

@@ -1,0 +1,170 @@
+[
+  {
+    "id": "9a8f1a5834062cda",
+    "type": "agent.tool_called",
+    "actor_id": "owner",
+    "actor_name": "owner",
+    "subject_kind": "tool",
+    "subject_id": "PATCH /api/v1/tasks/{id}",
+    "occurred_at": "2026-12-06T12:20:10.193370036Z",
+    "request_id": "13e92b92bd611c45",
+    "summary": "owner called PATCH /api/v1/tasks/{id} (allow, ok)",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "f8fe12f70dfce1ae",
+    "type": "task.completed",
+    "actor_id": "owner",
+    "actor_name": "owner",
+    "subject_kind": "task",
+    "subject_id": "task_adef2685eca9fb57",
+    "occurred_at": "2026-12-06T12:20:10.183505636Z",
+    "request_id": "13e92b92bd611c45",
+    "summary": "owner completed task \"Draft page\"",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "fb138c2bbe2ef728",
+    "type": "agent.tool_called",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "tool",
+    "subject_id": "PATCH /api/v1/projects/{id}",
+    "occurred_at": "2026-12-06T12:20:10.139656264Z",
+    "request_id": "95de39af683f023f",
+    "summary": "admin called PATCH /api/v1/projects/{id} (allow, ok)",
+    "related": [{ "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" }]
+  },
+  {
+    "id": "711e2c58e60d2c2d",
+    "type": "project.updated",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "project",
+    "subject_id": "proj_d597ae1438b68fa0",
+    "occurred_at": "2026-12-06T12:20:10.130685842Z",
+    "request_id": "95de39af683f023f",
+    "summary": "admin updated project \"Website\"",
+    "related": [{ "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" }]
+  },
+  {
+    "id": "092c3b43c86d8966",
+    "type": "agent.tool_called",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "tool",
+    "subject_id": "POST /api/v1/tasks/{id}/move",
+    "occurred_at": "2026-12-06T12:20:10.122501897Z",
+    "request_id": "2e06c34b07a35241",
+    "summary": "admin called POST /api/v1/tasks/{id}/move (allow, ok)",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "06f09316e99e6dce",
+    "type": "task.moved",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "task",
+    "subject_id": "task_adef2685eca9fb57",
+    "occurred_at": "2026-12-06T12:20:10.114321337Z",
+    "request_id": "2e06c34b07a35241",
+    "summary": "admin moved task \"Draft page\" from next to waiting",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "1701cc3985427734",
+    "type": "agent.tool_called",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "tool",
+    "subject_id": "PATCH /api/v1/tasks/{id}",
+    "occurred_at": "2026-12-06T12:20:10.10606888Z",
+    "request_id": "4cf78e70d456c0b4",
+    "summary": "admin called PATCH /api/v1/tasks/{id} (allow, ok)",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "16f8b3fb10730b82",
+    "type": "task.moved",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "task",
+    "subject_id": "task_adef2685eca9fb57",
+    "occurred_at": "2026-12-06T12:20:10.096125283Z",
+    "request_id": "4cf78e70d456c0b4",
+    "summary": "admin moved task \"Draft page\" from inbox to next",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "e67fdb900ae4d1b7",
+    "type": "agent.tool_called",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "tool",
+    "subject_id": "POST /api/v1/tasks",
+    "occurred_at": "2026-12-06T12:20:10.022598592Z",
+    "request_id": "d0de2201604210b2",
+    "summary": "admin called POST /api/v1/tasks (allow, ok)",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "d28ef76e49a931fb",
+    "type": "task.created",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "task",
+    "subject_id": "task_adef2685eca9fb57",
+    "occurred_at": "2026-12-06T12:20:09.98457123Z",
+    "request_id": "d0de2201604210b2",
+    "summary": "admin created task \"Draft page\"",
+    "related": [
+      { "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" },
+      { "kind": "task", "id": "task_adef2685eca9fb57", "name": "Draft page" }
+    ]
+  },
+  {
+    "id": "79c61cc9b61300ad",
+    "type": "agent.tool_called",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "tool",
+    "subject_id": "POST /api/v1/projects",
+    "occurred_at": "2026-12-06T12:20:09.945359874Z",
+    "request_id": "aad9bcceda90abce",
+    "summary": "admin called POST /api/v1/projects (allow, ok)",
+    "related": [{ "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" }]
+  },
+  {
+    "id": "e72d92843b78d58d",
+    "type": "project.created",
+    "actor_id": "admin",
+    "actor_name": "admin",
+    "subject_kind": "project",
+    "subject_id": "proj_d597ae1438b68fa0",
+    "occurred_at": "2026-12-06T12:20:09.928419621Z",
+    "request_id": "aad9bcceda90abce",
+    "summary": "admin created project \"Website\"",
+    "related": [{ "kind": "project", "id": "proj_d597ae1438b68fa0", "name": "Website" }]
+  }
+]

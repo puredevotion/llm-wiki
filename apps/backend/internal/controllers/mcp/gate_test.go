@@ -375,6 +375,7 @@ func TestCapabilityFor(t *testing.T) {
 		{"kb.list_approvals", nil, policy.CapApprovalsRead},
 		{"kb.decide_approval", nil, "unmapped.kb.decide_approval"},
 		{"kb.audit_log", nil, policy.CapAuditRead},
+		{"kb.activity", nil, policy.CapActivityRead},
 		{"kb.manage_agents", nil, "unmapped.kb.manage_agents"},
 		{"evil.tool", nil, "unmapped.evil.tool"},
 	}

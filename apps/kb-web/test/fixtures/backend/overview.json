@@ -1,0 +1,15 @@
+{
+  "counts": {
+    "inbox": 1,
+    "next": 0,
+    "waiting": 1,
+    "someday": 0,
+    "done": 0,
+    "projects": 1,
+    "people": 1
+  },
+  "pending_approvals": 0,
+  "overdue_tasks": 1,
+  "due_today": 0,
+  "inbox_count": 1
+}
