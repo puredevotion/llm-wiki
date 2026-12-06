@@ -101,7 +101,7 @@ func (r *actorRepo) Save(ctx context.Context, a *domain.Actor) error {
 	if err != nil {
 		return fmt.Errorf("failed to marshal actor metadata: %w", err)
 	}
-	_, err = r.db.ExecContext(ctx,
+	_, err = r.q(ctx).ExecContext(ctx,
 		"INSERT INTO actors (id, kind, display_name, metadata_json, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name, metadata_json=excluded.metadata_json",
 		a.ID, a.Kind, a.DisplayName, string(metadata), a.CreatedAt.Format(time.RFC3339),
 	)

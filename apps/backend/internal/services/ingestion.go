@@ -21,6 +21,15 @@ type IngestionService struct {
 	ops     repositories.OperationRepository
 	vectors repositories.VectorRepository
 	embeds  embeddings.Client
+	events  repositories.EventPublisher
+}
+
+// WithEvents makes IngestSummary publish a knowledge.ingested domain event
+// attributed to the calling agent (see CallFrom). The event is written after
+// the note, not in one transaction with it: ingestion spans several stores.
+func (s *IngestionService) WithEvents(pub repositories.EventPublisher) *IngestionService {
+	s.events = pub
+	return s
 }
 
 func NewIngestionService(
@@ -226,5 +235,20 @@ func (s *IngestionService) IngestSummary(ctx context.Context, payload domain.Sum
 		}
 	}
 
+	if err := s.publishIngested(ctx, source.ID, zettel, projectID, topicIDs, payload); err != nil {
+		return "", "", fmt.Errorf("note saved but its activity event was not recorded: %w", err)
+	}
 	return source.ID, zettel.ID, nil
+}
+
+func (s *IngestionService) publishIngested(ctx context.Context, sourceID string, z *domain.Zettel, projectID string, topicIDs []string, p domain.SummaryPayload) error {
+	call, ok := CallFrom(ctx)
+	if s.events == nil || !ok || call.AgentID == "" {
+		return nil
+	}
+	return s.events.Publish(ctx, &domain.DomainEvent{
+		ID: randomHex(8), Type: domain.EventKnowledgeIngested, ActorID: call.AgentID, SubjectID: z.ID, SubjectKind: "zettel",
+		OccurredAt: time.Now().UTC(), RequestID: call.RequestID,
+		Payload: mustJSON(map[string]any{"title": z.Title, "source_id": sourceID, "project_id": projectID, "topic_ids": topicIDs, "project": p.Project}),
+	})
 }

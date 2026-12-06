@@ -34,29 +34,27 @@ func kindOrDefault(k domain.AgentKind) domain.AgentKind {
 }
 
 func (r *agentRepo) Save(ctx context.Context, a *domain.Agent) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO agents (id, name, token_hash, status, created_at, kind, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, token_hash=excluded.token_hash, status=excluded.status, kind=excluded.kind",
-		a.ID, a.Name, a.TokenHash, string(a.Status), fmtTS(a.CreatedAt), string(kindOrDefault(a.Kind)), a.CreatedBy); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_grants WHERE agent_id = ?", a.ID); err != nil {
-		return err
-	}
-	for _, g := range a.Grants {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO agent_grants (agent_id, pattern, tier) VALUES (?, ?, ?) ON CONFLICT(agent_id, pattern) DO UPDATE SET tier=excluded.tier", a.ID, g.Pattern, string(g.Tier)); err != nil {
+	return r.WithTx(ctx, func(ctx context.Context) error {
+		q := r.q(ctx)
+		if _, err := q.ExecContext(ctx,
+			"INSERT INTO agents (id, name, token_hash, status, created_at, kind, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, token_hash=excluded.token_hash, status=excluded.status, kind=excluded.kind",
+			a.ID, a.Name, a.TokenHash, string(a.Status), fmtTS(a.CreatedAt), string(kindOrDefault(a.Kind)), a.CreatedBy); err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
+		if _, err := q.ExecContext(ctx, "DELETE FROM agent_grants WHERE agent_id = ?", a.ID); err != nil {
+			return err
+		}
+		for _, g := range a.Grants {
+			if _, err := q.ExecContext(ctx, "INSERT INTO agent_grants (agent_id, pattern, tier) VALUES (?, ?, ?) ON CONFLICT(agent_id, pattern) DO UPDATE SET tier=excluded.tier", a.ID, g.Pattern, string(g.Tier)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *agentRepo) load(ctx context.Context, where string, args ...any) ([]*domain.Agent, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id, name, token_hash, status, created_at, kind, created_by FROM agents "+where+" ORDER BY created_at ASC, id ASC", args...)
+	rows, err := r.q(ctx).QueryContext(ctx, "SELECT id, name, token_hash, status, created_at, kind, created_by FROM agents "+where+" ORDER BY created_at ASC, id ASC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +73,7 @@ func (r *agentRepo) load(ctx context.Context, where string, args ...any) ([]*dom
 		return nil, err
 	}
 	for _, a := range out {
-		grows, err := r.db.QueryContext(ctx, "SELECT pattern, tier FROM agent_grants WHERE agent_id = ? ORDER BY pattern", a.ID)
+		grows, err := r.q(ctx).QueryContext(ctx, "SELECT pattern, tier FROM agent_grants WHERE agent_id = ? ORDER BY pattern", a.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +115,7 @@ func (r *agentRepo) List(ctx context.Context) ([]*domain.Agent, error) {
 }
 
 func (r *agentRepo) SetStatus(ctx context.Context, id string, status domain.AgentStatus) (bool, error) {
-	res, err := r.db.ExecContext(ctx, "UPDATE agents SET status = ? WHERE id = ?", string(status), id)
+	res, err := r.q(ctx).ExecContext(ctx, "UPDATE agents SET status = ? WHERE id = ?", string(status), id)
 	if err != nil {
 		return false, err
 	}
@@ -147,14 +145,14 @@ func scanApproval(sc interface{ Scan(...any) error }) (*domain.Approval, error) 
 }
 
 func (r *approvalRepo) Create(ctx context.Context, a *domain.Approval) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q(ctx).ExecContext(ctx,
 		"INSERT INTO approvals (id, agent_id, tool, capability, args_json, status, created_at, expires_at, args_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		a.ID, a.AgentID, a.Tool, a.Capability, string(a.Args), string(a.Status), fmtTS(a.CreatedAt), fmtTS(a.ExpiresAt), a.ArgsHash)
 	return err
 }
 
 func (r *approvalRepo) FindByID(ctx context.Context, id string) (*domain.Approval, error) {
-	a, err := scanApproval(r.db.QueryRowContext(ctx, "SELECT "+approvalCols+" FROM approvals WHERE id = ?", id))
+	a, err := scanApproval(r.q(ctx).QueryRowContext(ctx, "SELECT "+approvalCols+" FROM approvals WHERE id = ?", id))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -173,7 +171,7 @@ func (r *approvalRepo) List(ctx context.Context, status domain.ApprovalStatus, l
 		q += " LIMIT ?"
 		args = append(args, limit)
 	}
-	rows, err := r.db.QueryContext(ctx, q, args...)
+	rows, err := r.q(ctx).QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +188,7 @@ func (r *approvalRepo) List(ctx context.Context, status domain.ApprovalStatus, l
 }
 
 func (r *approvalRepo) Decide(ctx context.Context, id string, status domain.ApprovalStatus, by string, at time.Time) (bool, error) {
-	res, err := r.db.ExecContext(ctx, "UPDATE approvals SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", string(status), by, fmtTS(at), id)
+	res, err := r.q(ctx).ExecContext(ctx, "UPDATE approvals SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", string(status), by, fmtTS(at), id)
 	if err != nil {
 		return false, err
 	}
@@ -199,12 +197,12 @@ func (r *approvalRepo) Decide(ctx context.Context, id string, status domain.Appr
 }
 
 func (r *approvalRepo) SetResult(ctx context.Context, id, resultStatus string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE approvals SET result_status = ? WHERE id = ?", resultStatus, id)
+	_, err := r.q(ctx).ExecContext(ctx, "UPDATE approvals SET result_status = ? WHERE id = ?", resultStatus, id)
 	return err
 }
 
 func (r *approvalRepo) ExpirePending(ctx context.Context, now time.Time) ([]*domain.Approval, error) {
-	rows, err := r.db.QueryContext(ctx, "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ? RETURNING "+approvalCols, fmtTS(now))
+	rows, err := r.q(ctx).QueryContext(ctx, "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ? RETURNING "+approvalCols, fmtTS(now))
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +221,7 @@ func (r *approvalRepo) ExpirePending(ctx context.Context, now time.Time) ([]*dom
 type auditRepo struct{ *Store }
 
 func (r *auditRepo) Append(ctx context.Context, e *domain.AuditEntry) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q(ctx).ExecContext(ctx,
 		"INSERT INTO audit_log (id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, decided_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		e.ID, e.AgentID, e.Tool, e.Capability, e.Decision, e.ArgsHash, e.ArgsSummary, e.ResultStatus, e.RequestID, e.ApprovalID, e.DecidedBy, fmtTS(e.CreatedAt))
 	return err
@@ -241,7 +239,7 @@ func (r *auditRepo) List(ctx context.Context, agentID string, limit int) ([]*dom
 		q += " LIMIT ?"
 		args = append(args, limit)
 	}
-	rows, err := r.db.QueryContext(ctx, q, args...)
+	rows, err := r.q(ctx).QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

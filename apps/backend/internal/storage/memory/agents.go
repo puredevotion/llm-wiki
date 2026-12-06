@@ -17,6 +17,8 @@ type Store struct {
 	agents    map[string]*domain.Agent
 	approvals map[string]*domain.Approval
 	audit     []*domain.AuditEntry
+	events    []*eventRow
+	txMu      sync.Mutex
 }
 
 func NewStore() *Store {

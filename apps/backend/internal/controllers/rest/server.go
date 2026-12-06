@@ -11,6 +11,7 @@ import (
 	"llm-wiki/apps/backend/internal/config"
 	mcpcontroller "llm-wiki/apps/backend/internal/controllers/mcp"
 	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/policy"
 	"llm-wiki/apps/backend/internal/services"
 )
 
@@ -25,6 +26,7 @@ type Server struct {
 	graphSvc  *services.GraphService
 	agents    *services.AgentService
 	gateway   *services.GatewayService
+	activity  *services.ActivityService
 }
 
 func NewServer(cfg config.Config, logger *slog.Logger, ingestion *services.IngestionService, searchSvc *services.SearchService, syncSvc *services.SyncService, idSvc *services.IdentityService, timeSvc *services.TimelineService, graphSvc *services.GraphService) *Server {
@@ -284,6 +286,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/organizations", s.guard("kb.identity:read", s.getOrganizations))
 	mux.HandleFunc("/api/v1/zettels/", s.guard("kb.search:read", s.getZettel))
 	mux.HandleFunc("/api/v1/events/", s.guard("kb.timeline:read", s.getEvent))
+	mux.HandleFunc("/api/v1/activity", s.guard(policy.CapActivityRead, s.getActivity))
 	mux.HandleFunc("/api//", s.notFound)
 
 	return requestLogger(s.logger, mux)
