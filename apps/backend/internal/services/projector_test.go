@@ -92,12 +92,8 @@ func TestProjectToolCalled(t *testing.T) {
 	if !e.hasEdge("claude", "Actor", "act_r1", "Action", "PERFORMED") {
 		t.Fatalf("edges: %v", e.edgeSet())
 	}
-	tl := e.timeline.events["evt_e1"]
-	if tl == nil || tl.Kind != domain.EventLog || tl.CreatedBy != "claude" || tl.Metadata["request_id"] != "r1" || tl.Metadata["capability"] != "kb.search:read" || tl.Metadata["decision"] != "allow" {
-		t.Fatalf("timeline: %+v", tl)
-	}
-	if tl.OccurredAt == nil || !tl.OccurredAt.Equal(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)) || !strings.Contains(tl.Title, "Claude") {
-		t.Fatalf("timeline time/title: %+v", tl)
+	if len(e.timeline.events) != 0 {
+		t.Fatalf("tool calls are audit-derived and stay off the timeline: %+v", e.timeline.events)
 	}
 	if e.actors.saved["claude"] == nil || e.actors.saved["claude"].Kind != "agent" {
 		t.Fatalf("actor row must exist before the timeline references it: %+v", e.actors.saved)
@@ -130,9 +126,6 @@ func TestProjectApprovalLifecycle(t *testing.T) {
 			t.Errorf("missing edge %v in %v", edge, e.edgeSet())
 		}
 	}
-	if e.timeline.events["evt_b"].Kind != domain.EventDecision || e.timeline.events["evt_c"].Kind != domain.EventDecision || e.timeline.events["evt_a"].Kind != domain.EventLog {
-		t.Fatalf("kinds: %v %v %v", e.timeline.events["evt_a"].Kind, e.timeline.events["evt_b"].Kind, e.timeline.events["evt_c"].Kind)
-	}
 	if e.graph.nodes["owner"] != "Actor" || e.graph.nodes["ap1"] != "Approval" {
 		t.Fatalf("nodes: %+v", e.graph.nodes)
 	}
@@ -145,8 +138,8 @@ func TestProjectExpiryIsDecidedBySystem(t *testing.T) {
 	if n, failed := e.p.RunOnce(context.Background()); n != 1 || failed != 0 {
 		t.Fatalf("processed=%d failed=%d", n, failed)
 	}
-	if !e.hasEdge(SystemDecider, "Actor", "ap2", "Approval", "DECIDED") || e.timeline.events["evt_x"].CreatedBy != "" {
-		t.Fatalf("edges %v timeline %+v", e.edgeSet(), e.timeline.events["evt_x"])
+	if !e.hasEdge(SystemDecider, "Actor", "ap2", "Approval", "DECIDED") {
+		t.Fatalf("edges %v", e.edgeSet())
 	}
 }
 
@@ -255,10 +248,11 @@ func TestProjectUnknownTypeStillGetsTimelineEntry(t *testing.T) {
 func TestProjectorErrorsSurface(t *testing.T) {
 	e := newProjEnv(t)
 	e.timeline.fail = true
-	ev := &domain.DomainEvent{ID: "e1", Type: domain.EventAgentToolCalled, ActorID: "claude", Payload: payload(map[string]any{})}
-	if err := e.p.Project(context.Background(), ev); err == nil {
+	ing := &domain.DomainEvent{ID: "e0", Type: domain.EventKnowledgeIngested, ActorID: "claude", Payload: payload(map[string]any{})}
+	if err := e.p.Project(context.Background(), ing); err == nil {
 		t.Fatal("timeline failure must surface")
 	}
+	ev := &domain.DomainEvent{ID: "e1", Type: domain.EventAgentToolCalled, ActorID: "claude", Payload: payload(map[string]any{})}
 	e.timeline.fail = false
 	e.actors.fail = true
 	if err := e.p.Project(context.Background(), ev); err == nil {

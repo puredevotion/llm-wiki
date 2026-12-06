@@ -36,7 +36,7 @@ func TestActivityToolThroughTheGate(t *testing.T) {
 	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "boot-token"}, logger, nil, nil, nil, nil, WithGate(gate), WithActivity(services.NewActivityService(q))))
 	t.Cleanup(srv.Close)
 	human, _ := gate.Agents.Authenticate(context.Background(), "owner-token")
-	_, reader, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "reader", Grants: []domain.Grant{{Pattern: "kb.activity:read", Tier: domain.TierAllow}}})
+	_, reader, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "reader", Grants: []domain.Grant{{Pattern: "admin.activity:read", Tier: domain.TierAllow}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,13 +71,13 @@ func TestActivityToolThroughTheGate(t *testing.T) {
 	if q.got.Entity != "z1" || q.got.ActorID != "a" || q.got.Limit != 7 || q.got.From == nil || q.got.To == nil {
 		t.Fatalf("filter: %+v", q.got)
 	}
-	if rows, _ := gate.Gateway.ListAudit(context.Background(), "", 20); len(rows) < 2 || rows[0].Capability != "kb.activity:read" {
-		t.Fatalf("tool call must be audited under kb.activity:read: %+v", rows)
+	if rows, _ := gate.Gateway.ListAudit(context.Background(), "", 20); len(rows) < 2 || rows[0].Capability != "admin.activity:read" {
+		t.Fatalf("tool call must be audited under admin.activity:read: %+v", rows)
 	}
 
 	denied := call(t, env.connect(t, other), "kb.activity", map[string]any{})
 	if !denied.IsError || !strings.Contains(text(denied), "denied") {
-		t.Fatalf("without kb.activity:read the call is denied: %s", text(denied))
+		t.Fatalf("without admin.activity:read the call is denied: %s", text(denied))
 	}
 	for _, bad := range []map[string]any{{"from": "yesterday"}, {"to": "x"}, {"limit": -1}, {"from": "2026-12-06T11:00:00Z", "to": "2026-12-06T09:00:00Z"}} {
 		if r := call(t, cs, "kb.activity", bad); !r.IsError {

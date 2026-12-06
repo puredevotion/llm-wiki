@@ -36,7 +36,7 @@ func TestActivityEndpointReturnsContractShape(t *testing.T) {
 	q := &fakeActivity{out: []*domain.Activity{{ID: "e1", Type: "knowledge.ingested", ActorID: "a", ActorName: "claude", SubjectKind: "zettel", SubjectID: "z1",
 		OccurredAt: at, RequestID: "r1", Summary: "claude ingested X", Related: []domain.RelatedEntity{{Kind: "zettel", ID: "z1", Name: "X"}}}}}
 	e, h := activityHandler(t, q)
-	tok := e.token(t, "reader", domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+	tok := e.token(t, "reader", domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 
 	rec := serve(h, "GET", "/api/v1/activity?entity=z1&actor=a&from=2026-12-06T09:00:00Z&to=2026-12-06T11:00:00Z&limit=5", tok, "")
 	if rec.Code != http.StatusOK {
@@ -66,7 +66,7 @@ func TestActivityEndpointReturnsContractShape(t *testing.T) {
 
 func TestActivityEndpointEmptyListIsArray(t *testing.T) {
 	e, h := activityHandler(t, &fakeActivity{})
-	tok := e.token(t, "reader", domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+	tok := e.token(t, "reader", domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 	rec := serve(h, "GET", "/api/v1/activity", tok, "")
 	if rec.Code != 200 || rec.Body.String() != "[]\n" {
 		t.Fatalf("%d %q", rec.Code, rec.Body)
@@ -75,7 +75,7 @@ func TestActivityEndpointEmptyListIsArray(t *testing.T) {
 
 func TestActivityEndpointValidation(t *testing.T) {
 	e, h := activityHandler(t, &fakeActivity{})
-	tok := e.token(t, "reader", domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+	tok := e.token(t, "reader", domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 	for _, p := range []string{"?from=yesterday", "?to=nope", "?limit=abc", "?limit=-1", "?from=2026-12-06T11:00:00Z&to=2026-12-06T09:00:00Z"} {
 		if rec := serve(h, "GET", "/api/v1/activity"+p, tok, ""); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", p, rec.Code)
@@ -88,13 +88,13 @@ func TestActivityEndpointValidation(t *testing.T) {
 
 func TestActivityEndpointErrorsAndGuard(t *testing.T) {
 	e, h := activityHandler(t, &fakeActivity{err: errors.New("graph down")})
-	tok := e.token(t, "reader", domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+	tok := e.token(t, "reader", domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 	if rec := serve(h, "GET", "/api/v1/activity", tok, ""); rec.Code != http.StatusInternalServerError {
 		t.Errorf("backend error: %d", rec.Code)
 	}
 	none := e.token(t, "none", domain.Grant{Pattern: "kb.search:read", Tier: domain.TierAllow})
 	if rec := serve(h, "GET", "/api/v1/activity", none, ""); rec.Code != http.StatusForbidden {
-		t.Errorf("without kb.activity:read: %d", rec.Code)
+		t.Errorf("without admin.activity:read: %d", rec.Code)
 	}
 	if rec := serve(h, "GET", "/api/v1/activity", "", ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous: %d", rec.Code)
@@ -103,7 +103,7 @@ func TestActivityEndpointErrorsAndGuard(t *testing.T) {
 	rows, _ := e.gw.ListAudit(context.Background(), "", 50)
 	found := false
 	for _, r := range rows {
-		if r.Capability == "kb.activity:read" && r.Decision == "allow" {
+		if r.Capability == "admin.activity:read" && r.Decision == "allow" {
 			found = true
 		}
 	}
@@ -114,7 +114,7 @@ func TestActivityEndpointErrorsAndGuard(t *testing.T) {
 
 func TestActivityEndpointUnavailableWithoutService(t *testing.T) {
 	e := newGuardEnv(t)
-	tok := e.token(t, "reader", domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+	tok := e.token(t, "reader", domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 	if rec := serve(e.h, "GET", "/api/v1/activity", tok, ""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("%d", rec.Code)
 	}

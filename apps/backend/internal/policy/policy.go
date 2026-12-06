@@ -32,11 +32,12 @@ const (
 	CapApprovalsDecide = "admin.approvals:decide"
 	CapAuditRead       = "admin.audit:read"
 	CapAgentsManage    = "admin.agents:manage"
+	CapActivityRead    = "admin.activity:read"
 )
 
 // AdminCapabilities lists every admin capability.
 func AdminCapabilities() []string {
-	return []string{CapApprovalsRead, CapApprovalsDecide, CapAuditRead, CapAgentsManage}
+	return []string{CapApprovalsRead, CapApprovalsDecide, CapAuditRead, CapAgentsManage, CapActivityRead}
 }
 
 // IsAdminCapability reports whether c is in the admin namespace.

@@ -53,7 +53,7 @@ func (s *TimelineService) RecordEvent(ctx context.Context, e *domain.Event) erro
 	// 3. Sync Log
 	pJSON, _ := json.Marshal(e)
 	op := &domain.Operation{
-		ID:            fmt.Sprintf("op_evt_%d", time.Now().UnixNano()),
+		ID:            "op_evt_" + e.ID, // deterministic: re-recording an event upserts its op
 		EntityKind:    "event",
 		EntityID:      e.ID,
 		OperationType: "upsert",

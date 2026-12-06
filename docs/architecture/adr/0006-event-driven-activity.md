@@ -69,8 +69,7 @@ call belongs to; approved calls run as their requester with request id
 (interval `KBASE_PROJECTOR_INTERVAL_MS`, default 2000) and stops with the
 process context. Per event it writes:
 
-- a timeline event `evt_<event id>` (kind `log`, or `decision` for approval
-  decisions and executions), `created_by` the actor, metadata `request_id`,
+- a timeline event `evt_<event id>` (kind `log`), `created_by` the actor, metadata `request_id`,
   `capability`, `decision`, `result`, `tool`;
 - graph nodes and edges: `Actor-[PERFORMED]->Action`, `Action-[ON]->entity`
   (zettel, source, project, topic, actor), `Action-[REQUESTED_APPROVAL]->Approval`,
@@ -91,13 +90,24 @@ visualisation (`FetchGraph`) ignores the activity node types.
 ### Query
 
 `GET /api/v1/activity?entity=&actor=&from=&to=&limit=` (capability
-`kb.activity:read`, audited like every API route) and the read-only MCP tool
+`admin.activity:read`, audited like every API route) and the read-only MCP tool
 `kb.activity` return `[{id, type, actor_id, actor_name, subject_kind,
 subject_id, occurred_at, request_id, summary, related:[{kind,id,name}]}]`
 newest first. `entity` matches events about or by the entity, plus the actions
 the graph connects to it (directly or through one hop). Cypher lives in
 `storage/graph`, SQL in `storage/turso`; `storage/activity` only joins the two
 behind the `ActivityQuery` port.
+
+### Privilege boundary
+
+Audit-derived events (`agent.tool_called`, `approval.*`, `agent.created`,
+`agent.revoked`) name which agent called which tool, decisions, approvals and
+agent management. ADR 0004 keeps that data behind the exact-match, admin-only
+`admin.audit:read`. So the activity query and the MCP `kb.activity` tool are
+guarded by `admin.activity:read`, an exact-match admin capability that no
+`kb.*` wildcard reaches, and these event types are projected to the graph only,
+never to the general timeline readable with `kb.timeline:read`. Only
+non-audit events (`knowledge.ingested`, open types) reach the timeline.
 
 ### Identity link
 
@@ -122,9 +132,6 @@ projector saves the actor row of any agent it references.
 - One projector instance is assumed. Two would project the same event twice,
   which idempotency tolerates but wastes work. Events past the retry limit stay
   unpublished with `last_error` until an operator resets `attempts`.
-- Re-projection after a crash re-saves nothing on the timeline, but the
-  per-event sync `operations` row written by `RecordEvent` is created once per
-  first projection only.
 - Action nodes accumulate (one per written call). A retention policy for
   `domain_events` and the graph is not designed yet.
 - Direct REST writes (`/api/v1/sync/operations`) are attributed through

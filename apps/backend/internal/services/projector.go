@@ -201,20 +201,34 @@ func (p *Projector) ensureActor(ctx context.Context, id string) (string, error) 
 	return name, nil
 }
 
-func timelineKind(typ string) domain.EventKind {
+// auditDerived reports whether an event type comes straight from audit,
+// approval or agent-management rows (ADR 0004 keeps those behind
+// admin.audit:read). They are projected to the graph for the admin-only
+// activity query but not to the general timeline.
+func auditDerived(typ string) bool {
 	switch typ {
-	case domain.EventApprovalDecided, domain.EventApprovalExecuted:
-		return domain.EventDecision
+	case domain.EventAgentToolCalled, domain.EventApprovalRequested, domain.EventApprovalDecided,
+		domain.EventApprovalExecuted, domain.EventAgentCreated, domain.EventAgentRevoked:
+		return true
 	}
-	return domain.EventLog
+	return false
 }
 
 func (p *Projector) recordTimeline(ctx context.Context, e *domain.DomainEvent, actorName string) error {
+	if auditDerived(e.Type) {
+		return nil // admin.audit:read-grade facts never enter the public timeline
+	}
 	id := "evt_" + e.ID
-	if existing, err := p.timeline.GetEvent(ctx, id); err != nil {
+	recordedAt := p.now().UTC()
+	existing, err := p.timeline.GetEvent(ctx, id)
+	if err != nil {
 		return err
-	} else if existing != nil {
-		return nil // events are immutable: already projected
+	}
+	if existing != nil {
+		// Events are immutable, but a previous attempt may have written only
+		// the SQL row. Re-run RecordEvent (every step is an upsert keyed by
+		// the event id) so the graph node and sync operation get completed.
+		recordedAt = existing.RecordedAt
 	}
 	at := e.OccurredAt
 	meta := map[string]any{"domain_event_id": e.ID, "type": e.Type}
@@ -231,8 +245,8 @@ func (p *Projector) recordTimeline(ctx context.Context, e *domain.DomainEvent, a
 		createdBy = e.ActorID
 	}
 	return p.timeline.RecordEvent(ctx, &domain.Event{
-		ID: id, Kind: timelineKind(e.Type), Title: e.Summary(actorName), OccurredAt: &at,
-		RecordedAt: p.now().UTC(), CreatedBy: createdBy, Metadata: meta,
+		ID: id, Kind: domain.EventLog, Title: e.Summary(actorName), OccurredAt: &at,
+		RecordedAt: recordedAt, CreatedBy: createdBy, Metadata: meta,
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"llm-wiki/apps/backend/internal/config"
 	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/policy"
 	"llm-wiki/apps/backend/internal/services"
 	"llm-wiki/apps/backend/internal/storage/memory"
 )
@@ -31,7 +32,7 @@ var guardedRoutes = []guardedRoute{
 	{"GET", "/api/v1/zettels/z1", "", "kb.search:read"},
 	{"GET", "/api/v1/timeline", "", "kb.timeline:read"},
 	{"GET", "/api/v1/events/e1", "", "kb.timeline:read"},
-	{"GET", "/api/v1/activity", "", "kb.activity:read"},
+	{"GET", "/api/v1/activity", "", "admin.activity:read"},
 	{"GET", "/api/v1/actors", "", "kb.identity:read"},
 	{"GET", "/api/v1/teams", "", "kb.identity:read"},
 	{"GET", "/api/v1/organizations", "", "kb.identity:read"},
@@ -114,6 +115,9 @@ func TestAllAPIRoutesRequireCapability(t *testing.T) {
 	}
 	// The bootstrap admin (kb.*) reaches every kb route.
 	for _, r := range guardedRoutes {
+		if policy.IsAdminCapability(r.capability) {
+			continue // no wildcard grant reaches the admin namespace
+		}
 		if rec := serve(e.h, r.method, r.path, "boot", r.body); rec.Code == http.StatusUnauthorized || rec.Code == http.StatusForbidden {
 			t.Errorf("%s %s as bootstrap admin: %d", r.method, r.path, rec.Code)
 		}

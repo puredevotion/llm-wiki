@@ -204,7 +204,7 @@ func TestAgentIngestsNoteThenActivityAnswersWhoWhatWhen(t *testing.T) {
 	s := newStack(t)
 	agent, token := s.newAgent(t, "claude",
 		domain.Grant{Pattern: "kb.ingest:write", Tier: domain.TierAllow},
-		domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow},
+		domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow},
 		domain.Grant{Pattern: "kb.timeline:read", Tier: domain.TierAllow})
 
 	before := time.Now().UTC().Add(-time.Second)
@@ -339,7 +339,7 @@ func TestApprovalFlowIsAttributedAcrossGraphAndTimeline(t *testing.T) {
 	s := newStack(t)
 	agent, token := s.newAgent(t, "claude",
 		domain.Grant{Pattern: "kb.ingest:write", Tier: domain.TierApprove},
-		domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+		domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 	res := callTool(t, s.mcp(t, token), "kb.ingest_summary", ingestArgs)
 	if res.IsError || !strings.Contains(fmt.Sprint(res.StructuredContent), "pending_approval") {
 		t.Fatalf("expected a parked call: %v %v", res.Content, res.StructuredContent)
@@ -388,7 +388,7 @@ func TestApprovalFlowIsAttributedAcrossGraphAndTimeline(t *testing.T) {
 // Creating and revoking an agent leaves actors and events behind.
 func TestAgentLifecycleIsLinkedToActors(t *testing.T) {
 	s := newStack(t)
-	agent, token := s.newAgent(t, "worker", domain.Grant{Pattern: "kb.activity:read", Tier: domain.TierAllow})
+	agent, token := s.newAgent(t, "worker", domain.Grant{Pattern: "admin.activity:read", Tier: domain.TierAllow})
 	if err := s.agents.Revoke(context.Background(), s.owner, agent.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestAgentLifecycleIsLinkedToActors(t *testing.T) {
 	}
 	// The revoked token no longer works, so read activity as the owner.
 	_ = token
-	rows := s.activity(t, "boot-token", "?entity="+agent.ID)
+	rows := s.activity(t, "owner-token", "?entity="+agent.ID)
 	if !anyType(rows, domain.EventAgentCreated) || !anyType(rows, domain.EventAgentRevoked) {
 		t.Fatalf("lifecycle activity: %+v", rows)
 	}
