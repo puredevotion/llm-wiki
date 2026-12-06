@@ -17,10 +17,13 @@ type Store struct {
 	agents    map[string]*domain.Agent
 	approvals map[string]*domain.Approval
 	audit     []*domain.AuditEntry
+	projects  map[string]*domain.Project
+	tasks     map[string]*domain.Task
 }
 
 func NewStore() *Store {
-	return &Store{agents: map[string]*domain.Agent{}, approvals: map[string]*domain.Approval{}}
+	return &Store{agents: map[string]*domain.Agent{}, approvals: map[string]*domain.Approval{},
+		projects: map[string]*domain.Project{}, tasks: map[string]*domain.Task{}}
 }
 
 type Agents struct{ *Store }
