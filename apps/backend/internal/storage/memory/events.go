@@ -17,6 +17,8 @@ type eventRow struct {
 	lastError   string
 }
 
+type memTxKey struct{}
+
 // Events is the in-memory EventOutbox.
 type Events struct{ *Store }
 
@@ -26,6 +28,10 @@ func (s *Store) Events() Events { return Events{s} }
 // It serialises transactions; unlike a database it does not isolate
 // concurrent plain writes, which is acceptable for tests and ephemeral runs.
 func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if _, nested := ctx.Value(memTxKey{}).(bool); nested {
+		return fn(ctx)
+	}
+	ctx = context.WithValue(ctx, memTxKey{}, true)
 	s.txMu.Lock()
 	defer s.txMu.Unlock()
 	s.mu.Lock()
