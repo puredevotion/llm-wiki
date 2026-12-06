@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed.
+Proposed. Phase 1 (agent safety: identities, grants, policy engine, approval queue, audit log) is implemented; see `docs/architecture/agent-environment.md`. Later phases are not started.
 
 ## Context
 

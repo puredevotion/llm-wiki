@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,11 +38,7 @@ func run() error {
 	if migrationsPath == "" {
 		migrationsPath = "migrations"
 	}
-	schema, err := os.ReadFile(filepath.Join(migrationsPath, "000001_initial.sql"))
-	if err != nil {
-		return err
-	}
-	if err := sqlStore.Migrate(ctx, string(schema)); err != nil {
+	if err := sqlStore.MigrateDir(ctx, migrationsPath); err != nil {
 		return err
 	}
 

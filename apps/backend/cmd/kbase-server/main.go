@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -46,14 +45,11 @@ func run() error {
 	if migrationsPath == "" {
 		migrationsPath = "migrations"
 	}
-	// Auto-migrate Turso
-	schema, err := os.ReadFile(filepath.Join(migrationsPath, "000001_initial.sql"))
-	if err == nil {
-		if err := sqlStore.Migrate(ctx, string(schema)); err != nil {
-			logger.Warn("turso migration failed", "error", err)
-		} else {
-			logger.Info("turso migrated")
-		}
+	// Auto-migrate Turso (all migrations/*.sql, idempotent, in name order)
+	if err := sqlStore.MigrateDir(ctx, migrationsPath); err != nil {
+		logger.Warn("turso migration failed", "error", err)
+	} else {
+		logger.Info("turso migrated")
 	}
 
 	// 2. Initialize Graph
@@ -93,7 +89,9 @@ func run() error {
 	timeSvc := services.NewTimelineService(sqlStore.Timeline(), graphStore.Graph(), sqlStore.Operations())
 	graphSvc := services.NewGraphService(graphStore.Graph())
 
-	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc)
+	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken)
+	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit())
+	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).WithAgents(agentSvc, gatewaySvc)
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           server.Handler(),

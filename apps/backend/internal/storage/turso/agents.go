@@ -1,0 +1,261 @@
+package turso
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/repositories"
+)
+
+// tsLayout is fixed width and UTC so timestamps compare correctly as text.
+const tsLayout = "2006-01-02T15:04:05.000000000Z"
+
+func fmtTS(t time.Time) string { return t.UTC().Format(tsLayout) }
+
+func parseTS(s string) time.Time {
+	t, _ := time.Parse(tsLayout, s)
+	return t
+}
+
+// MigrateDir applies every *.sql file in dir in name order. Migrations are
+// idempotent (IF NOT EXISTS), so this is safe on every start.
+func (s *Store) MigrateDir(ctx context.Context, dir string) error {
+	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
+	if err != nil {
+		return err
+	}
+	sort.Strings(files)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if err := s.Migrate(ctx, string(b)); err != nil {
+			return fmt.Errorf("migrate %s: %w", filepath.Base(f), err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) Agents() repositories.AgentRepository       { return &agentRepo{s} }
+func (s *Store) Approvals() repositories.ApprovalRepository { return &approvalRepo{s} }
+func (s *Store) Audit() repositories.AuditRepository        { return &auditRepo{s} }
+
+type agentRepo struct{ *Store }
+
+func (r *agentRepo) Save(ctx context.Context, a *domain.Agent) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO agents (id, name, token_hash, status, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, token_hash=excluded.token_hash, status=excluded.status",
+		a.ID, a.Name, a.TokenHash, string(a.Status), fmtTS(a.CreatedAt)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_grants WHERE agent_id = ?", a.ID); err != nil {
+		return err
+	}
+	for _, g := range a.Grants {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO agent_grants (agent_id, pattern, tier) VALUES (?, ?, ?) ON CONFLICT(agent_id, pattern) DO UPDATE SET tier=excluded.tier", a.ID, g.Pattern, string(g.Tier)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *agentRepo) load(ctx context.Context, where string, args ...any) ([]*domain.Agent, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT id, name, token_hash, status, created_at FROM agents "+where+" ORDER BY created_at ASC, id ASC", args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []*domain.Agent
+	for rows.Next() {
+		a := &domain.Agent{}
+		var status, created string
+		if err := rows.Scan(&a.ID, &a.Name, &a.TokenHash, &status, &created); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		a.Status, a.CreatedAt = domain.AgentStatus(status), parseTS(created)
+		out = append(out, a)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, a := range out {
+		grows, err := r.db.QueryContext(ctx, "SELECT pattern, tier FROM agent_grants WHERE agent_id = ? ORDER BY pattern", a.ID)
+		if err != nil {
+			return nil, err
+		}
+		for grows.Next() {
+			var g domain.Grant
+			var tier string
+			if err := grows.Scan(&g.Pattern, &tier); err != nil {
+				grows.Close()
+				return nil, err
+			}
+			g.Tier = domain.Tier(tier)
+			a.Grants = append(a.Grants, g)
+		}
+		if err := grows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (r *agentRepo) FindByID(ctx context.Context, id string) (*domain.Agent, error) {
+	list, err := r.load(ctx, "WHERE id = ?", id)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return list[0], nil
+}
+
+func (r *agentRepo) List(ctx context.Context) ([]*domain.Agent, error) {
+	return r.load(ctx, "")
+}
+
+func (r *agentRepo) SetStatus(ctx context.Context, id string, status domain.AgentStatus) (bool, error) {
+	res, err := r.db.ExecContext(ctx, "UPDATE agents SET status = ? WHERE id = ?", string(status), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+type approvalRepo struct{ *Store }
+
+const approvalCols = "id, agent_id, tool, capability, args_json, status, created_at, expires_at, decided_by, decided_at, result_status"
+
+func scanApproval(sc interface{ Scan(...any) error }) (*domain.Approval, error) {
+	a := &domain.Approval{}
+	var args, status, created, expires string
+	var decidedAt sql.NullString
+	if err := sc.Scan(&a.ID, &a.AgentID, &a.Tool, &a.Capability, &args, &status, &created, &expires, &a.DecidedBy, &decidedAt, &a.ResultStatus); err != nil {
+		return nil, err
+	}
+	a.Args = json.RawMessage(args)
+	a.Status = domain.ApprovalStatus(status)
+	a.CreatedAt, a.ExpiresAt = parseTS(created), parseTS(expires)
+	if decidedAt.Valid {
+		t := parseTS(decidedAt.String)
+		a.DecidedAt = &t
+	}
+	return a, nil
+}
+
+func (r *approvalRepo) Create(ctx context.Context, a *domain.Approval) error {
+	_, err := r.db.ExecContext(ctx,
+		"INSERT INTO approvals (id, agent_id, tool, capability, args_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		a.ID, a.AgentID, a.Tool, a.Capability, string(a.Args), string(a.Status), fmtTS(a.CreatedAt), fmtTS(a.ExpiresAt))
+	return err
+}
+
+func (r *approvalRepo) FindByID(ctx context.Context, id string) (*domain.Approval, error) {
+	a, err := scanApproval(r.db.QueryRowContext(ctx, "SELECT "+approvalCols+" FROM approvals WHERE id = ?", id))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return a, err
+}
+
+func (r *approvalRepo) List(ctx context.Context, status domain.ApprovalStatus, limit int) ([]*domain.Approval, error) {
+	q := "SELECT " + approvalCols + " FROM approvals"
+	var args []any
+	if status != "" {
+		q += " WHERE status = ?"
+		args = append(args, string(status))
+	}
+	q += " ORDER BY created_at DESC, id DESC"
+	if limit > 0 {
+		q += " LIMIT ?"
+		args = append(args, limit)
+	}
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*domain.Approval
+	for rows.Next() {
+		a, err := scanApproval(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *approvalRepo) Decide(ctx context.Context, id string, status domain.ApprovalStatus, by string, at time.Time) (bool, error) {
+	res, err := r.db.ExecContext(ctx, "UPDATE approvals SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", string(status), by, fmtTS(at), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (r *approvalRepo) SetResult(ctx context.Context, id, resultStatus string) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE approvals SET result_status = ? WHERE id = ?", resultStatus, id)
+	return err
+}
+
+func (r *approvalRepo) ExpirePending(ctx context.Context, now time.Time) (int, error) {
+	res, err := r.db.ExecContext(ctx, "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", fmtTS(now))
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+type auditRepo struct{ *Store }
+
+func (r *auditRepo) Append(ctx context.Context, e *domain.AuditEntry) error {
+	_, err := r.db.ExecContext(ctx,
+		"INSERT INTO audit_log (id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		e.ID, e.AgentID, e.Tool, e.Capability, e.Decision, e.ArgsHash, e.ArgsSummary, e.ResultStatus, e.RequestID, e.ApprovalID, fmtTS(e.CreatedAt))
+	return err
+}
+
+func (r *auditRepo) List(ctx context.Context, agentID string, limit int) ([]*domain.AuditEntry, error) {
+	q := "SELECT id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, created_at FROM audit_log"
+	var args []any
+	if agentID != "" {
+		q += " WHERE agent_id = ?"
+		args = append(args, agentID)
+	}
+	q += " ORDER BY created_at DESC, rowid DESC"
+	if limit > 0 {
+		q += " LIMIT ?"
+		args = append(args, limit)
+	}
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*domain.AuditEntry
+	for rows.Next() {
+		e := &domain.AuditEntry{}
+		var created string
+		if err := rows.Scan(&e.ID, &e.AgentID, &e.Tool, &e.Capability, &e.Decision, &e.ArgsHash, &e.ArgsSummary, &e.ResultStatus, &e.RequestID, &e.ApprovalID, &created); err != nil {
+			return nil, err
+		}
+		e.CreatedAt = parseTS(created)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

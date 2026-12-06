@@ -23,6 +23,8 @@ type Server struct {
 	idSvc     *services.IdentityService
 	timeSvc   *services.TimelineService
 	graphSvc  *services.GraphService
+	agents    *services.AgentService
+	gateway   *services.GatewayService
 }
 
 func NewServer(cfg config.Config, logger *slog.Logger, ingestion *services.IngestionService, searchSvc *services.SearchService, syncSvc *services.SyncService, idSvc *services.IdentityService, timeSvc *services.TimelineService, graphSvc *services.GraphService) *Server {
@@ -266,7 +268,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/{$}", s.landing)
 	mux.HandleFunc("/healthz", s.health)
-	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc))
+	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc, s.mcpOptions()...))
+	s.registerAgentRoutes(mux)
 
 	mux.HandleFunc("/api/v1/sync/operations", s.syncOperations)
 	mux.HandleFunc("/api/v1/sync/changes", s.syncChanges)
