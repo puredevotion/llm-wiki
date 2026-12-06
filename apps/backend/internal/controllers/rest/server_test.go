@@ -142,7 +142,7 @@ func TestHealthEndpoint(t *testing.T) {
 	t.Run("Valid GET", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusOK)
 		assertJSONContentType(t, res)
 	})
@@ -150,7 +150,7 @@ func TestHealthEndpoint(t *testing.T) {
 	t.Run("Invalid Method", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/healthz", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusMethodNotAllowed)
 	})
 }
@@ -162,7 +162,7 @@ func TestSyncEndpoints(t *testing.T) {
 		payload := `{"operations": [{"id": "op1", "entity_kind": "zettel", "entity_id": "z1", "payload": {}}]}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/sync/operations", strings.NewReader(payload))
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusOK)
 		assertJSONContentType(t, res)
 	})
@@ -170,14 +170,14 @@ func TestSyncEndpoints(t *testing.T) {
 	t.Run("Sync Operations Invalid JSON", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/sync/operations", strings.NewReader("{bad}"))
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusBadRequest)
 	})
 
 	t.Run("Sync Changes GET", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/sync/changes?limit=10", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusOK)
 		assertJSONContentType(t, res)
 	})
@@ -185,21 +185,21 @@ func TestSyncEndpoints(t *testing.T) {
 	t.Run("Sync Changes Invalid Limit", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/sync/changes?limit=bad", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusOK)
 	})
 
 	t.Run("Sync Bootstrap GET", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/sync/bootstrap", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusNotImplemented)
 	})
 
 	t.Run("Sync Bootstrap POST", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/sync/bootstrap", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusMethodNotAllowed)
 	})
 
@@ -208,7 +208,7 @@ func TestSyncEndpoints(t *testing.T) {
 		payload := `{"operations": [{"id": "op_err"}]}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/sync/operations", strings.NewReader(payload))
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusInternalServerError)
 		opRepo.fail = false
 	})
@@ -217,7 +217,7 @@ func TestSyncEndpoints(t *testing.T) {
 		opRepo.fail = true
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/sync/changes", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusInternalServerError)
 		opRepo.fail = false
 	})
@@ -225,7 +225,7 @@ func TestSyncEndpoints(t *testing.T) {
 	t.Run("Graph GET", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/graph", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusOK)
 		assertJSONContentType(t, res)
 	})
@@ -235,7 +235,7 @@ func TestNotFound(t *testing.T) {
 	server, _, _, _ := setupServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/unknown", nil)
 	res := httptest.NewRecorder()
-	server.Handler().ServeHTTP(res, req)
+	server.Handler().ServeHTTP(res, authed(req))
 	assertStatus(t, res, http.StatusNotFound)
 }
 
@@ -269,10 +269,18 @@ func setupServer() (*Server, *mockOpRepo, *mockZettelSearchRepo, *services.SyncS
 	syncSvc := services.NewSyncService(opRepo, zettelRepo, topicRepo, vRepo, &mockTimelineRepo{}, actorRepo, identityRepo, embeds)
 	idSvc := services.NewIdentityService(actorRepo, identityRepo, graphRepo, opRepo)
 	searchSvc := services.NewSearchService(zettelRepo, vRepo, embeds)
-	timeSvc := services.NewTimelineService(nil, graphRepo, opRepo)
+	timeSvc := services.NewTimelineService(&mockTimelineRepo{}, graphRepo, opRepo)
 	graphSvc := services.NewGraphService(graphRepo)
 
-	return NewServer(config.Config{HTTPAddr: ":0"}, logger, nil, searchSvc, syncSvc, idSvc, timeSvc, graphSvc), opRepo, zettelRepo, syncSvc
+	return NewServer(config.Config{HTTPAddr: ":0", AgentToken: testToken}, logger, nil, searchSvc, syncSvc, idSvc, timeSvc, graphSvc), opRepo, zettelRepo, syncSvc
+}
+
+// testToken is the shared legacy token of setupServer.
+const testToken = "test-token"
+
+func authed(r *http.Request) *http.Request {
+	r.Header.Set("Authorization", "Bearer "+testToken)
+	return r
 }
 
 func assertStatus(t *testing.T, res *httptest.ResponseRecorder, expected int) {
@@ -295,7 +303,7 @@ func TestLandingPage(t *testing.T) {
 	t.Run("root serves landing page without leaking secrets", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusOK)
 		if ct := res.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 			t.Fatalf("content type = %q, want text/html", ct)
@@ -311,14 +319,14 @@ func TestLandingPage(t *testing.T) {
 	t.Run("unknown path stays 404", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/nope", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusNotFound)
 	})
 
 	t.Run("invalid method", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/", nil)
 		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, authed(req))
 		assertStatus(t, res, http.StatusMethodNotAllowed)
 	})
 }

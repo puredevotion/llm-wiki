@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	mcpcontroller "llm-wiki/apps/backend/internal/controllers/mcp"
 	"llm-wiki/apps/backend/internal/domain"
@@ -49,35 +48,6 @@ func (s *Server) withHuman(capability string, h agentHandler) http.HandlerFunc {
 		}
 		h(w, r, agent)
 	})
-}
-
-type agentHandler func(w http.ResponseWriter, r *http.Request, agent *domain.Agent)
-
-// withCapability requires a bearer token of an agent whose grants allow
-// capability outright (approve tier does not apply to admin endpoints).
-func (s *Server) withCapability(capability string, h agentHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-		var agent *domain.Agent
-		if ok && strings.EqualFold(scheme, "Bearer") {
-			var err error
-			if agent, err = s.agents.Authenticate(r.Context(), token); err != nil {
-				s.logger.Error("agent authentication failed", "error", err)
-				http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
-				return
-			}
-		}
-		if agent == nil {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="kbase"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		if policy.Evaluate(agent, capability, nil).Effect != policy.Allow {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		h(w, r, agent)
-	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
