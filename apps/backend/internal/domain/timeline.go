@@ -11,7 +11,25 @@ const (
 	EventTask      EventKind = "task"
 	EventDecision  EventKind = "decision"
 	EventLog       EventKind = "log"
+	// EventNews is a news item imported from a curated feed (see
+	// docs/architecture/feeds.md).
+	EventNews EventKind = "news"
 )
+
+// EventKinds lists every timeline event kind.
+func EventKinds() []EventKind {
+	return []EventKind{EventMeeting, EventMilestone, EventTask, EventDecision, EventLog, EventNews}
+}
+
+// Valid reports whether k is a known event kind.
+func (k EventKind) Valid() bool {
+	for _, v := range EventKinds() {
+		if k == v {
+			return true
+		}
+	}
+	return false
+}
 
 // Event represents a discrete point or interval in time.
 type Event struct {
