@@ -17,7 +17,7 @@ func NewHandler(cfg config.Config, logger *slog.Logger, ingestion *services.Inge
 	}
 	// Approved calls run through an internal, ungated server instance.
 	o.gate.Gateway.SetAgentLookup(o.gate.Agents.Lookup)
-	o.gate.Gateway.SetExecutor(newExecutor(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc), cfg.AgentToken))
+	o.gate.Gateway.SetExecutor(newExecutor(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc, ungatedTaskOptions(o)...), cfg.AgentToken))
 	return requireAgent(o.gate.Agents, logger, handler)
 }
 
@@ -28,7 +28,9 @@ func mcpServerFactory(cfg config.Config, logger *slog.Logger, ingestion *service
 		registerIngestTool(server, logger, ingestion, cfg.AgentToken)
 		registerIdentityTools(server, logger, idSvc, cfg.AgentToken)
 		registerTimelineTools(server, logger, timeSvc, cfg.AgentToken)
-		installGate(server, logger, applyOptions(opts))
+		o := applyOptions(opts)
+		registerTaskTools(server, o, cfg.AgentToken)
+		installGate(server, logger, o)
 		return server
 	}
 }
@@ -38,5 +40,6 @@ const serverInstructions = `Personal knowledge base ("kb"). Pick the tool by int
 - Save what was discussed or decided in this conversation: kb.ingest_summary {project, participants[], topics[], timestamp (RFC3339), summary, conclusions[]}. Write a self-contained summary; do not paste raw transcripts.
 - Record a dated thing (meeting, milestone, task, decision, log) or ask "what happened between X and Y": kb.manage_timeline (record_event / get_timeline / relate_event).
 - Add or link people, agents and teams: kb.manage_identity (create_actor / create_team / add_member / set_manager).
+- A task, todo, "remind me to", "add to my list" or project: kb.manage_task (create / update / move / complete / get; GTD status inbox, next, waiting, someday, done) and kb.manage_project (create / update / get / list). "What's on my list / what is due / what am I waiting on": kb.list_tasks {status?, project_id?, assignee?, due_before?, limit?}. Use kb.manage_timeline for dated events, not for todos.
 Timestamps are RFC3339, for example 2026-12-06T10:00:00Z. IDs are optional on create and returned in the result.
 A call may return status "pending_approval" with an approval_id: it is queued, not failed, and runs only after a human approves it outside MCP; you cannot approve it yourself. kb.list_approvals shows its status if you hold that grant. A "denied:" error means your agent has no grant for that capability; do not retry it.`
