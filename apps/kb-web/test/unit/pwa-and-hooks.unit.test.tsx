@@ -29,7 +29,7 @@ describe("buildApi", () => {
     const store = createAuthStore(memoryStorage());
     store.set("human-token", false);
     const api = buildApi(store, true);
-    expect((await api.overview()).counts.projects).toBe(3);
+    expect((await api.overview()).counts.projects).toBe(4);
   });
 
   it("calls the same-origin API with fetch otherwise, and signs out on 401", async () => {

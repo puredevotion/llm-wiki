@@ -167,3 +167,114 @@ export const list = <T extends z.ZodType>(item: T) =>
 
 export const decisionSchema = z.enum(["approve", "deny"]);
 export type Decision = z.infer<typeof decisionSchema>;
+
+// Companies and timeline events (news feed import). Company profile fields may be "" and aliases
+// may be [] or null; metadata is free-form per event kind, so news metadata is read leniently.
+
+export const companySchema = z.preprocess(
+  stripNulls,
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    normalized_name: z.string().default(""),
+    country: z.string().default(""),
+    sector: z.string().default(""),
+    website: z.string().default(""),
+    description: z.string().default(""),
+    aliases: list(z.string()),
+    parent_id: z.string().optional(),
+    metadata: meta,
+    created_at: time,
+    updated_at: time,
+  }),
+);
+export type Company = z.infer<typeof companySchema>;
+
+export const EVENT_KINDS = ["meeting", "milestone", "task", "decision", "log", "news"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+/** A timeline event. `kind` stays a string so a new backend kind does not blank the screen. */
+export const eventSchema = z.preprocess(
+  stripNulls,
+  z.object({
+    id: z.string(),
+    kind: z.string(),
+    title: z.string(),
+    body: z.string().default(""),
+    occurred_at: time.optional(),
+    starts_at: time.optional(),
+    ends_at: time.optional(),
+    recorded_at: time,
+    created_by: z.string().default(""),
+    metadata: meta,
+  }),
+);
+export type TimelineEvent = z.infer<typeof eventSchema>;
+
+export const companyProfileSchema = z.preprocess(
+  stripNulls,
+  z.object({
+    company: companySchema,
+    parent: companySchema.optional(),
+    subsidiaries: list(companySchema),
+    events: list(eventSchema),
+  }),
+);
+export type CompanyProfile = z.infer<typeof companyProfileSchema>;
+
+export interface NewsCompany {
+  id: string;
+  name: string;
+  role: string;
+}
+
+export interface NewsMeta {
+  category: string;
+  area: string;
+  source_url: string;
+  source_name: string;
+  feed: string;
+  project_id: string;
+  companies: NewsCompany[];
+}
+
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The news fields of an event's metadata; anything missing or of the wrong type reads as "". */
+export function newsMeta(event: TimelineEvent): NewsMeta {
+  const m = event.metadata;
+  const raw: unknown = m["companies"];
+  const companies = (Array.isArray(raw) ? raw : []).flatMap((c: unknown): NewsCompany[] => {
+    if (!isRecord(c)) return [];
+    const id = text(c["id"]);
+    if (id === "") return [];
+    return [{ id, name: text(c["name"]) || id, role: text(c["role"]) }];
+  });
+  return {
+    category: text(m["category"]),
+    area: text(m["area"]),
+    source_url: text(m["source_url"]),
+    source_name: text(m["source_name"]),
+    feed: text(m["feed"]),
+    project_id: text(m["project_id"]),
+    companies,
+  };
+}
+
+/** When an event happened, for display and ordering. */
+export function eventDate(
+  event: Pick<TimelineEvent, "occurred_at" | "starts_at" | "recorded_at">,
+): string {
+  return event.occurred_at ?? event.starts_at ?? event.recorded_at;
+}
+
+/** An external URL that is safe to put in an href (http or https only), normalised. */
+export function safeHref(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}

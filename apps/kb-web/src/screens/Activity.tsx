@@ -23,6 +23,7 @@ export function entityHref(kind: string, id: string): string | undefined {
   if (kind === "project") return hrefFor(`/projects/${encodeURIComponent(id)}`);
   if (kind === "actor" || kind === "person" || kind === "team")
     return hrefFor(`/people/${encodeURIComponent(id)}`);
+  if (kind === "company") return hrefFor(`/companies/${encodeURIComponent(id)}`);
   if (kind === "approval") return hrefFor("/approvals");
   if (kind === "task") return hrefFor("/tasks", { view: "list" });
   return undefined;

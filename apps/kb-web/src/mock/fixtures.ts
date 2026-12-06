@@ -1,6 +1,16 @@
 // Seed data for the mock backend (VITE_API_MOCK=1, unit tests and the Playwright e2e). Dates are
 // relative to `now` so "overdue" and "due today" always exist, whenever the app is opened.
-import type { ActivityEntry, Actor, Approval, Project, Task, Team } from "../lib/schemas";
+import type {
+  ActivityEntry,
+  Actor,
+  Approval,
+  Company,
+  Project,
+  Task,
+  Team,
+  TimelineEvent,
+} from "../lib/schemas";
+import { seedNews } from "./newsFixtures";
 
 export interface Fixtures {
   projects: Project[];
@@ -9,6 +19,8 @@ export interface Fixtures {
   teams: Team[];
   approvals: Approval[];
   activity: ActivityEntry[];
+  companies: Company[];
+  events: TimelineEvent[];
 }
 
 const HOUR = 3_600_000;
@@ -209,5 +221,15 @@ export function seedFixtures(now: Date): Fixtures {
     ),
   ];
 
-  return { projects, tasks, actors, teams, approvals, activity };
+  const news = seedNews(now);
+  return {
+    projects: [...projects, news.project],
+    tasks,
+    actors,
+    teams,
+    approvals,
+    activity: [...activity, ...news.activity],
+    companies: news.companies,
+    events: news.events,
+  };
 }

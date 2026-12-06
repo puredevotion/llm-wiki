@@ -3,6 +3,7 @@ import { useAuth, type AuthStore, authStore } from "./lib/auth";
 import { useRoute } from "./lib/router";
 import { ActivityScreen } from "./screens/Activity";
 import { ApprovalsScreen } from "./screens/Approvals";
+import { CompaniesScreen, CompanyDetailScreen } from "./screens/Companies";
 import { OverviewScreen } from "./screens/Overview";
 import { PeopleScreen, PersonDetailScreen } from "./screens/People";
 import { ProjectDetailScreen, ProjectsScreen } from "./screens/Projects";
@@ -24,6 +25,8 @@ function Screen(): React.JSX.Element {
       return id ? <ProjectDetailScreen key={id} id={id} /> : <ProjectsScreen />;
     case "people":
       return id ? <PersonDetailScreen key={id} id={id} /> : <PeopleScreen />;
+    case "companies":
+      return id ? <CompanyDetailScreen key={id} id={id} /> : <CompaniesScreen />;
     case "approvals":
       return <ApprovalsScreen />;
     case "activity":

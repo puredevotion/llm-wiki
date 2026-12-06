@@ -5,7 +5,16 @@
 //
 // Token convention (mock only): a token starting with "agent-" is a machine principal; any other
 // non-empty token is human.
-import { TASK_STATUSES, type ActivityEntry, type Approval, type Task } from "../lib/schemas";
+import {
+  TASK_STATUSES,
+  eventDate,
+  newsMeta,
+  type ActivityEntry,
+  type Approval,
+  type Company,
+  type Task,
+  type TimelineEvent,
+} from "../lib/schemas";
 import { dueBucket } from "../lib/tasks";
 import { seedFixtures, type Fixtures } from "./fixtures";
 
@@ -24,6 +33,11 @@ export interface MockResponse {
 
 const json = (body: unknown, status = 200): MockResponse => ({ status, body });
 const fail = (status: number, message: string): MockResponse => ({ status, body: message });
+
+const limitOf = (q: URLSearchParams): number => Number(q.get("limit")) || 50;
+
+const newestFirst = (events: readonly TimelineEvent[]): TimelineEvent[] =>
+  events.toSorted((a, b) => eventDate(b).localeCompare(eventDate(a)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -194,6 +208,32 @@ export function createMockBackend(
     return json(decided);
   }
 
+  function listCompanies(q: URLSearchParams): MockResponse {
+    const needle = (q.get("q") ?? "").trim().toLowerCase();
+    const matches = (c: Company): boolean =>
+      needle === "" ||
+      [c.name, c.normalized_name, ...c.aliases].some((s) => s.toLowerCase().includes(needle));
+    return json(
+      data.companies
+        .filter(matches)
+        .toSorted((a, b) => a.name.localeCompare(b.name))
+        .slice(0, limitOf(q)),
+    );
+  }
+
+  function companyProfile(id: string): MockResponse {
+    const company = data.companies.find((c) => c.id === id);
+    if (!company) return fail(404, "company not found");
+    return json({
+      company,
+      parent: data.companies.find((c) => c.id === company.parent_id) ?? null,
+      subsidiaries: data.companies.filter((c) => c.parent_id === id),
+      events: newestFirst(
+        data.events.filter((e) => newsMeta(e).companies.some((c) => c.id === id)),
+      ),
+    });
+  }
+
   function handle(req: MockRequest): MockResponse {
     if (!req.token) return fail(401, "unauthorized");
     const human = !req.token.startsWith("agent-");
@@ -248,6 +288,15 @@ export function createMockBackend(
         {
           const project = data.projects.find((p) => p.id === id);
           if (!project) return fail(404, "project not found");
+          if (action === "events")
+            return m === "GET"
+              ? json(
+                  newestFirst(data.events.filter((e) => newsMeta(e).project_id === id)).slice(
+                    0,
+                    limitOf(req.query),
+                  ),
+                )
+              : fail(405, "method not allowed");
           if (m === "PATCH" && isRecord(req.body)) {
             const next = {
               ...project,
@@ -260,6 +309,9 @@ export function createMockBackend(
           }
           return m === "GET" ? json(project) : fail(405, "method not allowed");
         }
+      case "companies":
+        if (m !== "GET") return fail(405, "method not allowed");
+        return id === undefined ? listCompanies(req.query) : companyProfile(id);
       case "actors":
         // The wire shape of the Go struct, not the UI's normalised one.
         return json(data.actors.map(({ name, ...rest }) => ({ ...rest, display_name: name })));
