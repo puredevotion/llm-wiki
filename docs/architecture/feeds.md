@@ -153,6 +153,10 @@ import is not also counted as updated.
   bv, ltd, limited, inc, incorporated, gmbh, llc, se, co, corp, corporation,
   group, kgaa). "Rabobank" and "Rabobank N.V." are one profile; the first
   spelling stays the display name, later ones become aliases.
+- Within one payload, entries of `companies` that normalise to the same name
+  are folded into one upsert first (payload order, later non-empty fields
+  win, other spellings become aliases), so a file whose spellings disagree
+  still re-imports as unchanged. Errors are reported at the entry's index.
 - Profile merge: non-empty incoming fields replace stored ones, empty ones
   never clobber; aliases are unioned case-insensitively; metadata is merged
   key-wise; a company is never its own parent. Unchanged upserts write nothing
