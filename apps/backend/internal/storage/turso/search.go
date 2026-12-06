@@ -33,7 +33,7 @@ func (r *searchRepo) SearchAll(ctx context.Context, q domain.SearchQuery) ([]*do
 	if limit <= 0 {
 		limit = 10
 	}
-	var all []*domain.SearchResult
+	all := []*domain.SearchResult{}
 	for _, kind := range domain.SearchKinds {
 		if !q.WantsKind(kind) {
 			continue

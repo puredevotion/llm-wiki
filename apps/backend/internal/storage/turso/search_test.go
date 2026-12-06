@@ -120,6 +120,9 @@ func TestSearchIndexNeverFailsOnSyntaxCharacters(t *testing.T) {
 	if len(res) != 1 || res[0].ID != "z1" {
 		t.Errorf("hyphenated phrase: %+v", res)
 	}
+	if got := searchIDs(t, s, domain.SearchQuery{Text: "nomatchatall", Limit: 5}); got == nil {
+		t.Error("no hits must be an empty slice, not nil (JSON [] not null)")
+	}
 	if got := searchIDs(t, s, domain.SearchQuery{Text: `"`, Limit: 5}); len(got) != 0 {
 		t.Errorf("punctuation only should return nothing: %+v", got)
 	}

@@ -132,9 +132,28 @@ func Stem(t string) string {
 	return t
 }
 
-// TermMatches reports whether text contains term or its crude stem.
+// foldRune maps common Latin accented letters to their base letter, one rune
+// to one rune, so rune offsets stay valid.
+func foldRune(r rune) rune {
+	const from = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿ"
+	const to = "aaaaaaceeeeiiiinooooouuuuyy"
+	fr, tr := []rune(from), []rune(to)
+	for i, c := range fr {
+		if c == r {
+			return tr[i]
+		}
+	}
+	return r
+}
+
+func fold(s string) string {
+	return strings.Map(foldRune, strings.ToLower(s))
+}
+
+// TermMatches reports whether text contains term or its crude stem,
+// ignoring case and common diacritics.
 func TermMatches(text, term string) bool {
-	text = strings.ToLower(text)
+	text, term = fold(text), fold(term)
 	return strings.Contains(text, term) || strings.Contains(text, Stem(term))
 }
 
@@ -146,12 +165,13 @@ func MakeSnippet(text string, terms []string, max int) string {
 	if len(runes) == 0 {
 		return ""
 	}
-	lower := []rune(strings.ToLower(string(runes)))
+	lower := []rune(fold(string(runes)))
 	if len(lower) != len(runes) { // case folding changed the rune count
 		lower = runes
 	}
 	hitStart, hitEnd := -1, -1
 	for _, t := range terms {
+		t = fold(t)
 		for _, cand := range []string{t, Stem(t)} {
 			c := []rune(cand)
 			if len(c) == 0 {

@@ -106,6 +106,9 @@ func TestMakeSnippet(t *testing.T) {
 	if got := MakeSnippet("", []string{"a"}, 100); got != "" {
 		t.Fatalf("empty: %q", got)
 	}
+	if got := MakeSnippet("Met at the Café", []string{"cafe"}, 100); got != "Met at the [Café]" {
+		t.Fatalf("diacritic highlight: %q", got)
+	}
 	if got := MakeSnippet("we deployed it", []string{"deploying"}, 100); got != "we [deployed] it" {
 		t.Fatalf("stem highlight: %q", got)
 	}
