@@ -2,6 +2,7 @@ package rest
 
 import (
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"llm-wiki/apps/backend/internal/domain"
 	"llm-wiki/apps/backend/internal/policy"
 	"llm-wiki/apps/backend/internal/services"
+	"llm-wiki/apps/backend/internal/webui"
 )
 
 type Server struct {
@@ -31,6 +33,24 @@ type Server struct {
 	projectSvc  *services.ProjectService
 	taskSvc     *services.TaskService
 	overviewSvc *services.OverviewService
+
+	// webFS is the built web UI; nil means the bundle embedded in the binary.
+	webFS fs.FS
+}
+
+// WithWebUI overrides the web UI bundle (tests, or a bundle from disk). Without it the
+// bundle embedded by internal/webui is served.
+func (s *Server) WithWebUI(fsys fs.FS) *Server {
+	s.webFS = fsys
+	return s
+}
+
+func (s *Server) webHandler() http.Handler {
+	fsys := s.webFS
+	if fsys == nil {
+		fsys = webui.Embedded()
+	}
+	return webui.New(fsys, http.HandlerFunc(s.landing))
 }
 
 func NewServer(cfg config.Config, logger *slog.Logger, ingestion *services.IngestionService, searchSvc *services.SearchService, syncSvc *services.SyncService, idSvc *services.IdentityService, timeSvc *services.TimelineService, graphSvc *services.GraphService) *Server {
@@ -272,14 +292,13 @@ func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/{$}", s.landing)
 	mux.HandleFunc("/healthz", s.health)
 	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc, s.mcpOptions()...))
 	s.registerAgentRoutes(mux)
 	s.registerTaskRoutes(mux)
 
 	// Every application route is behind the capability guard and audited;
-	// only / and /healthz are open.
+	// only the web UI (static files), /healthz and /mcp's own auth are open.
 	mux.HandleFunc("/api/v1/sync/operations", s.guard("kb.sync:write", s.syncOperations))
 	mux.HandleFunc("/api/v1/sync/changes", s.guard("kb.sync:read", s.syncChanges))
 	mux.HandleFunc("/api/v1/sync/bootstrap", s.guard("kb.sync:read", s.syncBootstrap))
@@ -293,6 +312,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/events/", s.guard("kb.timeline:read", s.getEvent))
 	mux.HandleFunc("/api/v1/activity", s.guard(policy.CapActivityRead, s.getActivity))
 	mux.HandleFunc("/api//", s.notFound)
+
+	// Catch-all: the web UI only gets what no route above claims ("/" is the least specific
+	// pattern; everything under /api/ is already taken by "/api//"). It refuses /api, /mcp,
+	// /oauth, /.well-known and /healthz itself, so those never become index.html. Without
+	// an embedded bundle it answers "/" with the landing page and other paths with 404.
+	mux.Handle("/", s.webHandler())
 
 	return requestLogger(s.logger, mux)
 }
