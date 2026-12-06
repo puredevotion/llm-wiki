@@ -40,6 +40,12 @@ func AgentContract(t *testing.T, repo repositories.AgentRepository) {
 	if len(got.Grants) != 1 || got.Grants[0].Pattern != "kb.search:read" {
 		t.Fatalf("grants not replaced: %+v", got.Grants)
 	}
+	if byHash, err := repo.FindByTokenHash(ctx, "h1"); err != nil || byHash == nil || byHash.ID != "a1" || len(byHash.Grants) != 1 {
+		t.Fatalf("find by token hash: %+v %v", byHash, err)
+	}
+	if none, err := repo.FindByTokenHash(ctx, "nope"); err != nil || none != nil {
+		t.Fatalf("unknown token hash: %+v %v", none, err)
+	}
 	b := &domain.Agent{ID: "a2", Name: "beta", TokenHash: "h2", Status: domain.AgentActive, CreatedAt: base.Add(time.Minute)}
 	if err := repo.Save(ctx, b); err != nil {
 		t.Fatal(err)
@@ -58,13 +64,24 @@ func AgentContract(t *testing.T, repo repositories.AgentRepository) {
 	if ok, err := repo.SetStatus(ctx, "nope", domain.AgentRevoked); err != nil || ok {
 		t.Fatalf("set status on missing: %v %v", ok, err)
 	}
+	// Kind defaults to machine; kind and created_by round-trip.
+	if got, _ := repo.FindByID(ctx, "a1"); got.Kind != domain.AgentMachine || got.CreatedBy != "" {
+		t.Fatalf("default kind/created_by: %+v", got)
+	}
+	h := &domain.Agent{ID: "h1", Name: "human", TokenHash: "h3", Status: domain.AgentActive, Kind: domain.AgentHuman, CreatedBy: "a1", CreatedAt: base.Add(2 * time.Minute)}
+	if err := repo.Save(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.FindByID(ctx, "h1"); got.Kind != domain.AgentHuman || got.CreatedBy != "a1" {
+		t.Fatalf("kind/created_by roundtrip: %+v", got)
+	}
 }
 
 func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 	ctx := context.Background()
 	mk := func(id string, created time.Time, ttl time.Duration) *domain.Approval {
 		return &domain.Approval{ID: id, AgentID: "a1", Tool: "kb.manage_identity", Capability: "kb.identity:write",
-			Args: json.RawMessage(`{"action":"create_actor"}`), Status: domain.ApprovalPending, CreatedAt: created, ExpiresAt: created.Add(ttl)}
+			Args: json.RawMessage(`{"action":"create_actor"}`), ArgsHash: "hash-" + id, Status: domain.ApprovalPending, CreatedAt: created, ExpiresAt: created.Add(ttl)}
 	}
 	if err := repo.Create(ctx, mk("p1", base, time.Hour)); err != nil {
 		t.Fatal(err)
@@ -76,7 +93,7 @@ func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 		t.Fatal(err)
 	}
 	got, err := repo.FindByID(ctx, "p1")
-	if err != nil || got == nil || got.Status != domain.ApprovalPending || string(got.Args) != `{"action":"create_actor"}` || got.Capability != "kb.identity:write" {
+	if err != nil || got == nil || got.Status != domain.ApprovalPending || string(got.Args) != `{"action":"create_actor"}` || got.ArgsHash != "hash-p1" || got.Capability != "kb.identity:write" {
 		t.Fatalf("find: %+v %v", got, err)
 	}
 	if got, err := repo.FindByID(ctx, "zzz"); err != nil || got != nil {
@@ -110,9 +127,12 @@ func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 		t.Fatalf("result not set: %+v", got)
 	}
 
-	n, err := repo.ExpirePending(ctx, base.Add(10*time.Second))
-	if err != nil || n != 1 {
-		t.Fatalf("expire: %d %v", n, err)
+	expired, err := repo.ExpirePending(ctx, base.Add(10*time.Second))
+	if err != nil || len(expired) != 1 || expired[0].ID != "p3" || expired[0].Status != domain.ApprovalExpired || expired[0].AgentID != "a1" || expired[0].Capability != "kb.identity:write" {
+		t.Fatalf("expire must return the expired approvals: %+v %v", expired, err)
+	}
+	if again, _ := repo.ExpirePending(ctx, base.Add(10*time.Second)); len(again) != 0 {
+		t.Fatalf("already expired approvals are not returned again: %+v", again)
 	}
 	got, _ = repo.FindByID(ctx, "p3")
 	if got.Status != domain.ApprovalExpired {
@@ -131,7 +151,7 @@ func AuditContract(t *testing.T, repo repositories.AuditRepository) {
 	ctx := context.Background()
 	for i, agent := range []string{"a1", "a2", "a1"} {
 		e := &domain.AuditEntry{ID: string(rune('x' + i)), AgentID: agent, Tool: "kb.search", Capability: "kb.search:read", Decision: "allow",
-			ArgsHash: "h", ArgsSummary: "query=hi", ResultStatus: "ok", RequestID: "r", CreatedAt: base.Add(time.Duration(i) * time.Second)}
+			ArgsHash: "h", ArgsSummary: "query=hi", ResultStatus: "ok", RequestID: "r", DecidedBy: "owner", CreatedAt: base.Add(time.Duration(i) * time.Second)}
 		if err := repo.Append(ctx, e); err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +167,7 @@ func AuditContract(t *testing.T, repo repositories.AuditRepository) {
 	if lim, _ := repo.List(ctx, "", 1); len(lim) != 1 {
 		t.Fatal("limit")
 	}
-	if all[0].ArgsSummary != "query=hi" || !all[0].CreatedAt.Equal(base.Add(2*time.Second)) {
+	if all[0].ArgsSummary != "query=hi" || all[0].DecidedBy != "owner" || !all[0].CreatedAt.Equal(base.Add(2*time.Second)) {
 		t.Fatalf("fields roundtrip: %+v", all[0])
 	}
 }

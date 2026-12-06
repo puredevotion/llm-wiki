@@ -6,6 +6,8 @@
 // ha.service_call, ha.config_write. Grants are glob patterns over these names
 // ("kb.*", "*:read", "gmail.send"). Resolution rules:
 //
+//  0. capabilities in the admin. namespace (admin.approvals:read, ...) are
+//     only matched by an exact grant; no wildcard ever reaches them;
 //  1. a nil or non-active agent is denied;
 //  2. no matching grant means deny (default deny);
 //  3. among matching grants the strictest wins: deny > approve > allow.
@@ -15,17 +17,30 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strings"
 
 	"llm-wiki/apps/backend/internal/domain"
 )
 
+// AdminNamespace prefixes the capabilities that guard the gateway's own
+// admin surface. No wildcard pattern ever matches a capability in it.
+const AdminNamespace = "admin."
+
 // Capabilities that guard the gateway's own admin surface.
 const (
-	CapApprovalsRead   = "kb.approvals:read"
-	CapApprovalsDecide = "kb.approvals:decide"
-	CapAuditRead       = "kb.audit:read"
-	CapAgentsAdmin     = "kb.agents:admin"
+	CapApprovalsRead   = "admin.approvals:read"
+	CapApprovalsDecide = "admin.approvals:decide"
+	CapAuditRead       = "admin.audit:read"
+	CapAgentsManage    = "admin.agents:manage"
 )
+
+// AdminCapabilities lists every admin capability.
+func AdminCapabilities() []string {
+	return []string{CapApprovalsRead, CapApprovalsDecide, CapAuditRead, CapAgentsManage}
+}
+
+// IsAdminCapability reports whether c is in the admin namespace.
+func IsAdminCapability(c string) bool { return strings.HasPrefix(c, AdminNamespace) }
 
 type Effect int
 
@@ -70,8 +85,7 @@ func Evaluate(agent *domain.Agent, capability string, args map[string]any) Decis
 		if !g.Tier.Valid() {
 			continue
 		}
-		ok, err := path.Match(g.Pattern, capability)
-		if err != nil || !ok {
+		if !matches(g.Pattern, capability) {
 			continue
 		}
 		switch g.Tier {
@@ -100,6 +114,19 @@ func Evaluate(agent *domain.Agent, capability string, args map[string]any) Decis
 	return Decision{Deny, fmt.Sprintf("no grant covers capability %s (default deny)", capability)}
 }
 
+func hasWildcard(p string) bool { return strings.ContainsAny(p, "*?[\\") }
+
+// matches applies a grant pattern to a capability. Admin capabilities only
+// match an exact, wildcard-free grant, so "*", "kb.*" or "*:read" can never
+// hand out admin rights.
+func matches(pattern, capability string) bool {
+	if IsAdminCapability(capability) {
+		return !hasWildcard(pattern) && pattern == capability
+	}
+	ok, err := path.Match(pattern, capability)
+	return err == nil && ok
+}
+
 var patternChars = regexp.MustCompile(`^[a-z0-9_.:*?-]+$`)
 
 // ValidatePattern checks a grant pattern is a well-formed glob over
@@ -110,6 +137,9 @@ func ValidatePattern(p string) error {
 	}
 	if _, err := path.Match(p, ""); err != nil {
 		return fmt.Errorf("invalid grant pattern %q: %w", p, err)
+	}
+	if IsAdminCapability(p) && hasWildcard(p) {
+		return fmt.Errorf("invalid grant pattern %q: admin capabilities are granted by exact name only", p)
 	}
 	return nil
 }

@@ -34,6 +34,9 @@ func (s *Store) Audit() Audit         { return Audit{s} }
 func cloneAgent(a *domain.Agent) *domain.Agent {
 	c := *a
 	c.Grants = append([]domain.Grant(nil), a.Grants...)
+	if c.Kind == "" {
+		c.Kind = domain.AgentMachine
+	}
 	return &c
 }
 
@@ -54,6 +57,17 @@ func (r Agents) FindByID(_ context.Context, id string) (*domain.Agent, error) {
 	defer r.mu.Unlock()
 	if a, ok := r.agents[id]; ok {
 		return cloneAgent(a), nil
+	}
+	return nil, nil
+}
+
+func (r Agents) FindByTokenHash(_ context.Context, tokenHash string) (*domain.Agent, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.agents {
+		if a.TokenHash == tokenHash {
+			return cloneAgent(a), nil
+		}
 	}
 	return nil, nil
 }
@@ -146,17 +160,17 @@ func (r Approvals) SetResult(_ context.Context, id, resultStatus string) error {
 	return nil
 }
 
-func (r Approvals) ExpirePending(_ context.Context, now time.Time) (int, error) {
+func (r Approvals) ExpirePending(_ context.Context, now time.Time) ([]*domain.Approval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := 0
+	var out []*domain.Approval
 	for _, a := range r.approvals {
 		if a.Status == domain.ApprovalPending && !a.ExpiresAt.After(now) {
 			a.Status = domain.ApprovalExpired
-			n++
+			out = append(out, cloneApproval(a))
 		}
 	}
-	return n, nil
+	return out, nil
 }
 
 func (r Audit) Append(_ context.Context, e *domain.AuditEntry) error {

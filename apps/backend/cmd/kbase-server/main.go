@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -45,12 +46,13 @@ func run() error {
 	if migrationsPath == "" {
 		migrationsPath = "migrations"
 	}
-	// Auto-migrate Turso (all migrations/*.sql, idempotent, in name order)
+	// Apply pending migrations (schema_migrations). A failure is fatal: the
+	// server must not run against a half-migrated schema.
 	if err := sqlStore.MigrateDir(ctx, migrationsPath); err != nil {
-		logger.Warn("turso migration failed", "error", err)
-	} else {
-		logger.Info("turso migrated")
+		logger.Error("turso migration failed", "error", err)
+		return fmt.Errorf("turso migration failed: %w", err)
 	}
+	logger.Info("turso migrated")
 
 	// 2. Initialize Graph
 	graphStore, err := graph.NewStoreWithOptions(cfg.GraphDBPath, graph.Options{
@@ -89,7 +91,11 @@ func run() error {
 	timeSvc := services.NewTimelineService(sqlStore.Timeline(), graphStore.Graph(), sqlStore.Operations())
 	graphSvc := services.NewGraphService(graphStore.Graph())
 
-	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken)
+	humanToken := cfg.HumanBootstrapToken()
+	if humanToken == "" {
+		logger.Warn("KBASE_HUMAN_TOKEN unset, default or equal to KBASE_AGENT_TOKEN: no bootstrap human principal; approvals cannot be decided until a human agent exists")
+	}
+	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken, services.WithHumanToken(humanToken))
 	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit())
 	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).WithAgents(agentSvc, gatewaySvc)
 	httpServer := &http.Server{

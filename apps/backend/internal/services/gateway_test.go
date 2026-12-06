@@ -20,30 +20,31 @@ func newGateway(t *testing.T) (*GatewayService, *memory.Store, *time.Time) {
 	g := NewGatewayService(st.Approvals(), st.Audit())
 	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	g.now = func() time.Time { return clock }
+	// The requester still holds approve for everything it parks.
+	g.SetAgentLookup(func(_ context.Context, id string) (*domain.Agent, error) {
+		return &domain.Agent{ID: id, Status: domain.AgentActive, Grants: []domain.Grant{{Pattern: "*", Tier: domain.TierApprove}}}, nil
+	})
 	return g, st, &clock
 }
 
 var (
-	requester = &domain.Agent{ID: "req", Name: "req", Status: domain.AgentActive}
-	admin     = &domain.Agent{ID: "adm", Name: "adm", Status: domain.AgentActive}
+	requester = &domain.Agent{ID: "req", Name: "req", Status: domain.AgentActive, Grants: []domain.Grant{{Pattern: "*", Tier: domain.TierApprove}}}
+	admin     = &domain.Agent{ID: "adm", Name: "adm", Status: domain.AgentActive, Kind: domain.AgentHuman}
 )
 
-func TestParkStripsSecretsAndDecideExecutesOnce(t *testing.T) {
+func TestDecideExecutesOnce(t *testing.T) {
 	g, _, _ := newGateway(t)
 	ctx := context.Background()
 	var runs int32
 	g.SetExecutor(func(ctx context.Context, a *domain.Approval) string {
 		atomic.AddInt32(&runs, 1)
-		if strings.Contains(string(a.Args), "hunter2") {
-			t.Error("secret reached executor")
-		}
 		return "ok"
 	})
-	a, err := g.Park(ctx, requester, "kb.manage_identity", "kb.identity:write", json.RawMessage(`{"action":"x","token":"hunter2"}`))
+	a, err := g.Park(ctx, requester, "kb.manage_identity", "kb.identity:write", json.RawMessage(`{"action":"x","note":"hunter2"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(a.Args), "hunter2") || a.Status != domain.ApprovalPending {
+	if a.Status != domain.ApprovalPending {
 		t.Fatalf("bad parked approval: %+v", a)
 	}
 
@@ -70,7 +71,7 @@ func TestParkStripsSecretsAndDecideExecutesOnce(t *testing.T) {
 		t.Fatalf("unexpected final state: %+v", got)
 	}
 	logs, _ := g.ListAudit(ctx, "req", 10)
-	if len(logs) != 1 || logs[0].Decision != "approved" || logs[0].ApprovalID != a.ID || strings.Contains(logs[0].ArgsSummary, "hunter2") {
+	if len(logs) != 2 || logs[0].Decision != "approved" || logs[0].ResultStatus != "ok" || logs[1].ResultStatus != "approved" || logs[0].ApprovalID != a.ID || strings.Contains(logs[0].ArgsSummary, "hunter2") {
 		t.Fatalf("execution audit row wrong: %+v", logs)
 	}
 }
@@ -89,7 +90,8 @@ func TestDecideRules(t *testing.T) {
 	}
 
 	a := park()
-	if _, err := g.Decide(ctx, requester, a.ID, true); !errors.Is(err, ErrSelfApproval) {
+	own, _ := g.Park(ctx, admin, "t", "c:write", json.RawMessage(`{}`))
+	if _, err := g.Decide(ctx, admin, own.ID, true); !errors.Is(err, ErrSelfApproval) {
 		t.Errorf("self approval must fail, got %v", err)
 	}
 	if _, err := g.Decide(ctx, admin, "nope", true); !errors.Is(err, ErrApprovalNotFound) {
@@ -112,7 +114,11 @@ func TestDecideRules(t *testing.T) {
 		t.Error("expired approval executed")
 	}
 	list, _ := g.ListApprovals(ctx, domain.ApprovalExpired, 0)
-	if len(list) != 1 || list[0].ID != b.ID {
+	var expiredB bool
+	for _, x := range list {
+		expiredB = expiredB || x.ID == b.ID
+	}
+	if len(list) != 2 || !expiredB {
 		t.Errorf("expired list: %+v", list)
 	}
 }
@@ -185,18 +191,6 @@ func TestSummarizeArgsNeverLeaksContent(t *testing.T) {
 	}
 }
 
-func TestStripSecrets(t *testing.T) {
-	if got := string(StripSecrets(json.RawMessage(`{"a":1,"Password":"p"}`))); got != `{"a":1}` {
-		t.Errorf("got %s", got)
-	}
-	if got := string(StripSecrets(nil)); got != `{}` {
-		t.Errorf("nil: %s", got)
-	}
-	if got := string(StripSecrets(json.RawMessage(`[1]`))); got != `[1]` {
-		t.Errorf("array: %s", got)
-	}
-}
-
 func TestAgentService(t *testing.T) {
 	st := memory.NewStore()
 	svc := NewAgentService(st.Agents(), "boot-token")
@@ -212,14 +206,19 @@ func TestAgentService(t *testing.T) {
 	if err != nil || boot == nil || boot.ID != BootstrapAgentID {
 		t.Fatalf("bootstrap: %+v %v", boot, err)
 	}
-	if d := policy.Evaluate(boot, "kb.audit:read", nil); d.Effect != policy.Allow {
+	if d := policy.Evaluate(boot, "kb.ingest:write", nil); d.Effect != policy.Allow {
 		t.Errorf("bootstrap admin must hold kb.* : %v", d)
+	}
+	for _, c := range policy.AdminCapabilities() {
+		if d := policy.Evaluate(boot, c, nil); d.Effect != policy.Deny {
+			t.Errorf("bootstrap admin must not hold %s: %v", c, d)
+		}
 	}
 	if d := policy.Evaluate(boot, "gmail.send", nil); d.Effect != policy.Deny {
 		t.Errorf("bootstrap admin must not hold connectors by default: %v", d)
 	}
 
-	a, token, err := svc.Create(ctx, "reader", []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}})
+	a, token, err := svc.Create(ctx, human(grant("kb.*", domain.TierAllow)), NewAgent{Name: "reader", Grants: []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}}})
 	if err != nil || !strings.HasPrefix(token, "kb_") {
 		t.Fatalf("create: %v", err)
 	}
@@ -235,20 +234,20 @@ func TestAgentService(t *testing.T) {
 	if len(list) != 2 || list[0].ID != BootstrapAgentID {
 		t.Errorf("list: %+v", list)
 	}
-	if err := svc.Revoke(ctx, a.ID); err != nil {
+	if err := svc.Revoke(ctx, human(), a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := svc.Authenticate(ctx, token); got != nil {
 		t.Error("revoked agent must not authenticate")
 	}
-	if err := svc.Revoke(ctx, "missing"); err == nil {
+	if err := svc.Revoke(ctx, human(), "missing"); err == nil {
 		t.Error("revoke missing")
 	}
-	if err := svc.Revoke(ctx, BootstrapAgentID); err == nil {
+	if err := svc.Revoke(ctx, human(), BootstrapAgentID); err == nil {
 		t.Error("revoke bootstrap")
 	}
 	for name, grants := range map[string][]domain.Grant{"": nil, "admin": nil, "x": {{Pattern: "BAD", Tier: domain.TierAllow}}} {
-		if _, _, err := svc.Create(ctx, name, grants); err == nil {
+		if _, _, err := svc.Create(ctx, human(), NewAgent{Name: name, Grants: grants}); err == nil {
 			t.Errorf("create %q should fail", name)
 		}
 	}

@@ -91,3 +91,25 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestHumanBootstrapToken(t *testing.T) {
+	os.Setenv("APP_ENV", "nonexistent")
+	t.Setenv("KBASE_HUMAN_TOKEN", "owner-secret")
+	if got := FromEnv().HumanToken; got != "owner-secret" {
+		t.Fatalf("KBASE_HUMAN_TOKEN not read: %q", got)
+	}
+	cases := []struct {
+		cfg  Config
+		want string
+	}{
+		{Config{AgentToken: "a", HumanToken: ""}, ""},
+		{Config{AgentToken: "a", HumanToken: DefaultAgentToken}, ""},
+		{Config{AgentToken: "same", HumanToken: "same"}, ""},
+		{Config{AgentToken: "a", HumanToken: "owner-secret"}, "owner-secret"},
+	}
+	for _, c := range cases {
+		if got := c.cfg.HumanBootstrapToken(); got != c.want {
+			t.Errorf("%+v: got %q want %q", c.cfg, got, c.want)
+		}
+	}
+}

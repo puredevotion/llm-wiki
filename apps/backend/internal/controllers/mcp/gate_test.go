@@ -30,11 +30,13 @@ func (c *countingActorRepo) Save(ctx context.Context, a *domain.Actor) error {
 }
 
 type gateEnv struct {
-	url     string
-	gate    *Gate
-	actors  *countingActorRepo
-	store   *memory.Store
-	limited string // token of agent with approve-tier identity writes
+	url      string
+	gate     *Gate
+	actors   *countingActorRepo
+	store    *memory.Store
+	human    *domain.Agent // the bootstrap human principal
+	limited  string        // token of agent with approve-tier identity writes
+	operator string        // token of agent with exact admin grants
 }
 
 func newGateEnv(t *testing.T) *gateEnv {
@@ -43,17 +45,26 @@ func newGateEnv(t *testing.T) *gateEnv {
 	st := memory.NewStore()
 	actors := &countingActorRepo{}
 	idSvc := services.NewIdentityService(actors, &mockIdentityRepo{}, &mockGraphRepo{}, &mockOpRepo{})
-	gate := &Gate{Agents: services.NewAgentService(st.Agents(), "boot-token"), Gateway: services.NewGatewayService(st.Approvals(), st.Audit())}
+	gate := &Gate{Agents: services.NewAgentService(st.Agents(), "boot-token", services.WithHumanToken("owner-token")), Gateway: services.NewGatewayService(st.Approvals(), st.Audit())}
 	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "boot-token"}, logger, nil, nil, idSvc, nil, WithGate(gate)))
 	t.Cleanup(srv.Close)
-	_, token, err := gate.Agents.Create(context.Background(), "limited", []domain.Grant{
+	human, _ := gate.Agents.Authenticate(context.Background(), "owner-token")
+	_, token, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "limited", Grants: []domain.Grant{
 		{Pattern: "kb.search:read", Tier: domain.TierAllow},
 		{Pattern: "kb.identity:write", Tier: domain.TierApprove},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, limited: token}
+	// A machine that was granted the read-only admin tools.
+	_, op, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "operator", Grants: []domain.Grant{
+		{Pattern: policy.CapApprovalsRead, Tier: domain.TierAllow},
+		{Pattern: policy.CapAuditRead, Tier: domain.TierAllow},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, human: human, limited: token, operator: op}
 }
 
 func (e *gateEnv) connect(t *testing.T, token string) *mcpsdk.ClientSession {
@@ -83,6 +94,22 @@ func text(res *mcpsdk.CallToolResult) string {
 
 var createActorArgs = map[string]any{"action": "create_actor", "actor": map[string]any{"display_name": "Alice", "kind": "person"}, "token": "super-secret-arg"}
 
+// parkArgs carries no credential-looking keys, so it can be queued.
+var parkArgs = map[string]any{"action": "create_actor", "actor": map[string]any{"display_name": "Alice", "kind": "person"}}
+
+// A call that would be parked with credential-looking arguments is refused
+// with a clear error; nothing is stored.
+func TestGateRefusesToParkCredentials(t *testing.T) {
+	e := newGateEnv(t)
+	res := call(t, e.connect(t, e.limited), "kb.manage_identity", createActorArgs)
+	if !res.IsError || !strings.Contains(text(res), "credential") || !strings.Contains(text(res), "token") {
+		t.Fatalf("want credential refusal, got %s", text(res))
+	}
+	if list, _ := e.gate.Gateway.ListApprovals(context.Background(), "", 0); len(list) != 0 {
+		t.Fatalf("nothing may be queued: %+v", list)
+	}
+}
+
 func TestGateRejectsUnknownAndRevokedTokens(t *testing.T) {
 	e := newGateEnv(t)
 	for _, tok := range []string{"", "wrong"} {
@@ -99,7 +126,7 @@ func TestGateRejectsUnknownAndRevokedTokens(t *testing.T) {
 			id = a.ID
 		}
 	}
-	if err := e.gate.Agents.Revoke(context.Background(), id); err != nil {
+	if err := e.gate.Agents.Revoke(context.Background(), e.human, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(),
@@ -116,12 +143,29 @@ func TestGateBootstrapAdminKeepsWorking(t *testing.T) {
 		t.Fatalf("admin write failed: %s", text(res))
 	}
 	entries, _ := e.gate.Gateway.ListAudit(context.Background(), "", 10)
-	if len(entries) != 1 || entries[0].Decision != "allow" || entries[0].ResultStatus != "ok" || entries[0].Capability != "kb.identity:write" || entries[0].AgentID != "admin" {
+	if len(entries) != 2 || entries[0].Decision != "allow" || entries[0].ResultStatus != "ok" || entries[1].ResultStatus != "attempt" || entries[0].Capability != "kb.identity:write" || entries[0].AgentID != "admin" {
 		t.Fatalf("audit: %+v", entries)
 	}
 	dump, _ := json.Marshal(entries)
 	if strings.Contains(string(dump), "super-secret-arg") || strings.Contains(string(dump), "Alice") {
 		t.Errorf("audit must not contain argument content: %s", dump)
+	}
+}
+
+// The bootstrap admin holds kb.* only; that wildcard must not reach the
+// admin namespace.
+func TestGateBootstrapAdminHasNoAdminCapabilities(t *testing.T) {
+	e := newGateEnv(t)
+	cs := e.connect(t, "boot-token")
+	for _, tool := range []string{"kb.audit_log", "kb.list_approvals", "kb.manage_agents"} {
+		res := call(t, cs, tool, map[string]any{"action": "list"})
+		if !res.IsError || !strings.Contains(text(res), "denied") {
+			t.Errorf("%s must be denied for kb.* holder: %s", tool, text(res))
+		}
+	}
+	res := call(t, cs, "kb.decide_approval", map[string]any{"approval_id": "x", "decision": "approve"})
+	if !res.IsError || !strings.Contains(text(res), "denied") {
+		t.Errorf("decide must be denied for kb.* holder: %s", text(res))
 	}
 }
 
@@ -152,9 +196,9 @@ func TestGateDeniesWithoutGrant(t *testing.T) {
 func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 	e := newGateEnv(t)
 	limited := e.connect(t, e.limited)
-	admin := e.connect(t, "boot-token")
+	admin := e.connect(t, e.operator)
 
-	res := call(t, limited, "kb.manage_identity", createActorArgs)
+	res := call(t, limited, "kb.manage_identity", parkArgs)
 	if res.IsError {
 		t.Fatalf("pending is not an error: %s", text(res))
 	}
@@ -183,21 +227,24 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 		t.Error("stored approval args must not contain the token argument")
 	}
 
-	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "maybe"}); !r.IsError {
-		t.Error("bad decision value must fail")
+	// Approvals are decided by a human principal, never through MCP.
+	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "approve"}); !r.IsError {
+		t.Error("kb.decide_approval must not exist on MCP")
 	}
-	r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "approve"})
-	if r.IsError || e.actors.saves.Load() != 1 {
-		t.Fatalf("approve: %s saves=%d", text(r), e.actors.saves.Load())
+	if e.actors.saves.Load() != 0 {
+		t.Fatal("executed without a human decision")
 	}
-	if again := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "approve"}); !again.IsError {
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, true); err != nil || e.actors.saves.Load() != 1 {
+		t.Fatalf("approve: %v saves=%d", err, e.actors.saves.Load())
+	}
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, true); err == nil {
 		t.Error("second approval must fail")
 	}
 	if e.actors.saves.Load() != 1 {
 		t.Fatalf("executed %d times, want exactly once", e.actors.saves.Load())
 	}
 	a, _ := e.store.Approvals().FindByID(context.Background(), id)
-	if a.Status != domain.ApprovalApproved || a.ResultStatus != "ok" || a.DecidedBy != "admin" {
+	if a.Status != domain.ApprovalApproved || a.ResultStatus != "ok" || a.DecidedBy == "" {
 		t.Fatalf("approval: %+v", a)
 	}
 
@@ -221,11 +268,12 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 
 func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 	e := newGateEnv(t)
-	limited, admin := e.connect(t, e.limited), e.connect(t, "boot-token")
-	res := call(t, limited, "kb.manage_identity", createActorArgs)
+	limited, admin := e.connect(t, e.limited), e.connect(t, e.operator)
+	res := call(t, limited, "kb.manage_identity", parkArgs)
 	id := res.StructuredContent.(map[string]any)["approval_id"].(string)
-	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "deny"}); r.IsError {
-		t.Fatal(text(r))
+	_ = admin
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, false); err != nil {
+		t.Fatal(err)
 	}
 	if e.actors.saves.Load() != 0 {
 		t.Fatal("denied approval executed")
@@ -234,48 +282,31 @@ func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 
 func TestGateAdminCapabilityCannotBeQueued(t *testing.T) {
 	e := newGateEnv(t)
-	_, token, _ := e.gate.Agents.Create(context.Background(), "wannabe", []domain.Grant{{Pattern: "kb.audit:read", Tier: domain.TierApprove}})
+	_, token, err := e.gate.Agents.Create(context.Background(), e.human, services.NewAgent{Name: "wannabe", Grants: []domain.Grant{{Pattern: policy.CapAuditRead, Tier: domain.TierApprove}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	res := call(t, e.connect(t, token), "kb.audit_log", map[string]any{})
 	if !res.IsError || !strings.Contains(text(res), "cannot be queued") {
 		t.Fatalf("got %s", text(res))
 	}
 }
 
-func TestGateManageAgentsViaMCP(t *testing.T) {
+// Agent management is REST-only and human-only: no MCP tool can create,
+// list or revoke agents, whatever the caller's grants.
+func TestGateHasNoAgentManagementTool(t *testing.T) {
 	e := newGateEnv(t)
-	admin := e.connect(t, "boot-token")
-	res := call(t, admin, "kb.manage_agents", map[string]any{"action": "create", "name": "ha-bot", "grants": []any{map[string]any{"pattern": "kb.search:read", "tier": "allow"}}})
-	if res.IsError {
-		t.Fatal(text(res))
-	}
-	token, _ := res.StructuredContent.(map[string]any)["token"].(string)
-	bot := e.connect(t, token)
-	if r := call(t, bot, "kb.manage_identity", createActorArgs); !r.IsError {
-		t.Error("new agent has no identity grant")
-	}
-	for _, args := range []map[string]any{
-		{"action": "create", "name": "x", "grants": []any{map[string]any{"pattern": "BAD", "tier": "allow"}}},
-		{"action": "revoke"},
-		{"action": "revoke", "agent_id": "nope"},
-		{"action": "bogus"},
-	} {
-		if r := call(t, admin, "kb.manage_agents", args); !r.IsError {
-			t.Errorf("%v should fail", args)
+	for _, tok := range []string{"boot-token", e.operator, "owner-token"} {
+		res := call(t, e.connect(t, tok), "kb.manage_agents", map[string]any{"action": "create", "name": "minted", "grants": []any{map[string]any{"pattern": "*", "tier": "allow"}}})
+		if !res.IsError {
+			t.Errorf("kb.manage_agents must not work for %s: %s", tok, text(res))
 		}
 	}
-	list := call(t, admin, "kb.manage_agents", map[string]any{"action": "list"})
-	if list.IsError || !strings.Contains(text(list), "ha-bot") || strings.Contains(text(list), token) {
-		t.Fatalf("list: %s", text(list))
-	}
-	var id string
 	agents, _ := e.gate.Agents.List(context.Background())
 	for _, a := range agents {
-		if a.Name == "ha-bot" {
-			id = a.ID
+		if a.Name == "minted" {
+			t.Fatal("an agent was created through MCP")
 		}
-	}
-	if r := call(t, admin, "kb.manage_agents", map[string]any{"action": "revoke", "agent_id": id}); r.IsError {
-		t.Fatal(text(r))
 	}
 }
 
@@ -312,9 +343,15 @@ func TestGatedToolSchemasAreClientFriendly(t *testing.T) {
 		}
 		checkSchema(t, tool.Name, "", schema)
 	}
-	for _, want := range []string{"kb.list_approvals", "kb.decide_approval", "kb.audit_log", "kb.manage_agents"} {
+	for _, want := range []string{"kb.list_approvals", "kb.audit_log"} {
 		if !names[want] {
 			t.Errorf("missing tool %s", want)
+		}
+	}
+	// Deciding approvals and managing agents are human-only and REST-only.
+	for _, gone := range []string{"kb.decide_approval", "kb.manage_agents"} {
+		if names[gone] {
+			t.Errorf("%s must not be exposed over MCP", gone)
 		}
 	}
 	// A call with no authenticated agent in context is denied (fail closed).
@@ -336,9 +373,9 @@ func TestCapabilityFor(t *testing.T) {
 		{"kb.manage_timeline", map[string]any{"action": "record_event"}, "kb.timeline:write"},
 		{"kb.manage_identity", nil, "kb.identity:write"},
 		{"kb.list_approvals", nil, policy.CapApprovalsRead},
-		{"kb.decide_approval", nil, policy.CapApprovalsDecide},
+		{"kb.decide_approval", nil, "unmapped.kb.decide_approval"},
 		{"kb.audit_log", nil, policy.CapAuditRead},
-		{"kb.manage_agents", nil, policy.CapAgentsAdmin},
+		{"kb.manage_agents", nil, "unmapped.kb.manage_agents"},
 		{"evil.tool", nil, "unmapped.evil.tool"},
 	}
 	for _, c := range cases {

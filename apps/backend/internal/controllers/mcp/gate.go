@@ -3,10 +3,12 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"llm-wiki/apps/backend/internal/domain"
@@ -88,25 +90,19 @@ func capabilityFor(tool string, args map[string]any) string {
 		return "kb.identity:write"
 	case "kb.list_approvals":
 		return policy.CapApprovalsRead
-	case "kb.decide_approval":
-		return policy.CapApprovalsDecide
 	case "kb.audit_log":
 		return policy.CapAuditRead
-	case "kb.manage_agents":
-		return policy.CapAgentsAdmin
 	}
 	return "unmapped." + tool
 }
 
 // adminCapabilities cannot be parked for approval: the approver would be an
 // admin tool call itself.
-func isAdminCapability(c string) bool {
-	switch c {
-	case policy.CapApprovalsRead, policy.CapApprovalsDecide, policy.CapAuditRead, policy.CapAgentsAdmin:
-		return true
-	}
-	return false
-}
+func isAdminCapability(c string) bool { return policy.IsAdminCapability(c) }
+
+// isReadCapability reports whether c is a read-only capability (":read"
+// class).
+func isReadCapability(c string) bool { return strings.HasSuffix(c, ":read") }
 
 func toolError(msg string) *mcpsdk.CallToolResult {
 	return &mcpsdk.CallToolResult{IsError: true, Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: msg}}}
@@ -133,8 +129,9 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 	if decision.Effect == policy.Approve && isAdminCapability(capability) {
 		decision = policy.Decision{Effect: policy.Deny, Reason: fmt.Sprintf("capability %s cannot be queued for approval", capability)}
 	}
-	safeArgs := services.StripSecrets(p.Arguments)
-	hash, summary := services.SummarizeArgs(safeArgs)
+	// The summary records key names and value shapes only (credential keys
+	// masked), never content.
+	hash, summary := services.SummarizeArgs(p.Arguments)
 	entry := &domain.AuditEntry{
 		Tool: p.Name, Capability: capability, Decision: decision.Effect.String(),
 		ArgsHash: hash, ArgsSummary: summary, RequestID: services.NewRequestID(),
@@ -142,40 +139,56 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 	if agent != nil {
 		entry.AgentID = agent.ID
 	}
-	record := func(result string) {
-		entry.ResultStatus = result
-		if err := g.Gateway.Record(ctx, entry); err != nil {
-			logger.ErrorContext(ctx, "audit write failed", "error", err, "request_id", entry.RequestID)
+	// Audit writes use a context that outlives the request, so a client
+	// disconnect can never skip them. Each write is its own row (the log is
+	// append-only); rows of one call share RequestID.
+	auditCtx := context.WithoutCancel(ctx)
+	record := func(result string) error {
+		row := *entry
+		row.ID, row.CreatedAt, row.ResultStatus = "", time.Time{}, result
+		if err := g.Gateway.Record(auditCtx, &row); err != nil {
+			logger.ErrorContext(ctx, "audit write failed", "error", err, "request_id", entry.RequestID, "result", result)
+			return err
 		}
+		return nil
 	}
 
 	switch decision.Effect {
 	case policy.Deny:
-		record("denied")
+		_ = record("denied")
 		return toolError("denied: " + decision.Reason), nil
 	case policy.Approve:
-		a, err := g.Gateway.Park(ctx, agent, p.Name, capability, safeArgs)
+		a, err := g.Gateway.Park(ctx, agent, p.Name, capability, p.Arguments)
+		if errors.Is(err, services.ErrCredentialArgs) {
+			_ = record("rejected_credentials")
+			return toolError("refused: " + err.Error()), nil
+		}
 		if err != nil {
-			record("error")
+			_ = record("error")
 			logger.ErrorContext(ctx, "failed to park approval", "error", err)
 			return toolError("could not queue approval request"), nil
 		}
 		entry.ApprovalID = a.ID
-		record("pending")
+		_ = record("pending")
 		body := map[string]any{
 			"status": "pending_approval", "approval_id": a.ID, "capability": capability,
-			"expires_at": a.ExpiresAt, "message": "This action needs approval. It will run once an admin approves it; poll kb.list_approvals or ask an admin.",
+			"expires_at": a.ExpiresAt, "message": "This action needs approval. It runs only after a human approves it; you cannot approve it yourself.",
 		}
 		text, _ := json.Marshal(body)
 		return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(text)}}, StructuredContent: body}, nil
 	}
 
+	// Allowed: the attempt is on record before anything runs. Without it a
+	// non-read call is refused (fail closed); reads may proceed.
+	if err := record("attempt"); err != nil && !isReadCapability(capability) {
+		return toolError("denied: audit log unavailable, refusing to run " + capability), nil
+	}
 	res, err := next(ctx, method, req)
 	status := "ok"
 	if r, ok := res.(*mcpsdk.CallToolResult); err != nil || (ok && r != nil && r.IsError) {
 		status = "error"
 	}
-	record(status)
+	_ = record(status)
 	return res, err
 }
 
