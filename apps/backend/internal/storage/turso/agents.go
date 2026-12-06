@@ -119,13 +119,13 @@ func (r *agentRepo) SetStatus(ctx context.Context, id string, status domain.Agen
 
 type approvalRepo struct{ *Store }
 
-const approvalCols = "id, agent_id, tool, capability, args_json, status, created_at, expires_at, decided_by, decided_at, result_status"
+const approvalCols = "id, agent_id, tool, capability, args_json, status, created_at, expires_at, decided_by, decided_at, result_status, args_hash"
 
 func scanApproval(sc interface{ Scan(...any) error }) (*domain.Approval, error) {
 	a := &domain.Approval{}
 	var args, status, created, expires string
 	var decidedAt sql.NullString
-	if err := sc.Scan(&a.ID, &a.AgentID, &a.Tool, &a.Capability, &args, &status, &created, &expires, &a.DecidedBy, &decidedAt, &a.ResultStatus); err != nil {
+	if err := sc.Scan(&a.ID, &a.AgentID, &a.Tool, &a.Capability, &args, &status, &created, &expires, &a.DecidedBy, &decidedAt, &a.ResultStatus, &a.ArgsHash); err != nil {
 		return nil, err
 	}
 	a.Args = json.RawMessage(args)
@@ -140,8 +140,8 @@ func scanApproval(sc interface{ Scan(...any) error }) (*domain.Approval, error) 
 
 func (r *approvalRepo) Create(ctx context.Context, a *domain.Approval) error {
 	_, err := r.db.ExecContext(ctx,
-		"INSERT INTO approvals (id, agent_id, tool, capability, args_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		a.ID, a.AgentID, a.Tool, a.Capability, string(a.Args), string(a.Status), fmtTS(a.CreatedAt), fmtTS(a.ExpiresAt))
+		"INSERT INTO approvals (id, agent_id, tool, capability, args_json, status, created_at, expires_at, args_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		a.ID, a.AgentID, a.Tool, a.Capability, string(a.Args), string(a.Status), fmtTS(a.CreatedAt), fmtTS(a.ExpiresAt), a.ArgsHash)
 	return err
 }
 

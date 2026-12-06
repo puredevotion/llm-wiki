@@ -25,6 +25,11 @@ var (
 	ErrNotHuman         = errors.New("only a human principal may decide approvals")
 	// ErrRequesterNotAuthorized: at execution time the requesting agent is
 	// missing, revoked, or no longer holds the capability at approve or allow.
+	// ErrCredentialArgs: a call with credential-looking top-level arguments
+	// cannot be queued (secrets must never be stored in the approval queue).
+	ErrCredentialArgs = errors.New("arguments contain credential-looking keys")
+	// ErrArgsMismatch: the stored args no longer match the approved hash.
+	ErrArgsMismatch           = errors.New("approval arguments do not match their recorded hash")
 	ErrRequesterNotAuthorized = errors.New("requesting agent is no longer authorized for this capability")
 )
 
@@ -99,12 +104,33 @@ func (g *GatewayService) Authorize(agent *domain.Agent, capability string, args 
 	return policy.Evaluate(agent, capability, args)
 }
 
-// Park queues a call for approval. Secrets are stripped from the stored args.
+// Park queues a call for approval. args must be a JSON object without
+// credential-looking top-level keys (ErrCredentialArgs); it is stored as
+// given together with the sha256 of its canonical form, which Decide
+// verifies before execution.
 func (g *GatewayService) Park(ctx context.Context, agent *domain.Agent, tool, capability string, args json.RawMessage) (*domain.Approval, error) {
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(args, &m); err != nil {
+		return nil, fmt.Errorf("arguments must be a JSON object: %w", err)
+	}
+	var bad []string
+	for k := range m {
+		if sensitiveKey.MatchString(k) {
+			bad = append(bad, k)
+		}
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		return nil, fmt.Errorf("%w (%s): remove them and call again; credentials are never queued for approval", ErrCredentialArgs, strings.Join(bad, ", "))
+	}
+	hash, _ := SummarizeArgs(args)
 	now := g.now().UTC()
 	a := &domain.Approval{
 		ID: randomHex(8), AgentID: agent.ID, Tool: tool, Capability: capability,
-		Args: StripSecrets(args), Status: domain.ApprovalPending, CreatedAt: now, ExpiresAt: now.Add(g.ttl),
+		Args: args, ArgsHash: hash, Status: domain.ApprovalPending, CreatedAt: now, ExpiresAt: now.Add(g.ttl),
 	}
 	if err := g.approvals.Create(ctx, a); err != nil {
 		return nil, err
@@ -175,6 +201,15 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		if err != nil {
 			return nil, err
 		}
+		// Run exactly what was approved.
+		if h, _ := SummarizeArgs(a.Args); h != a.ArgsHash {
+			_ = g.approvals.SetResult(ctx, id, "rejected_args_mismatch")
+			_ = g.Record(context.WithoutCancel(ctx), &domain.AuditEntry{
+				AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: "denied",
+				ArgsHash: h, ResultStatus: "rejected_args_mismatch", RequestID: NewRequestID(), ApprovalID: id,
+			})
+			return nil, ErrArgsMismatch
+		}
 		result := "no_executor"
 		g.mu.RLock()
 		exec := g.executor
@@ -220,25 +255,6 @@ func clampLimit(n int) int {
 }
 
 var sensitiveKey = regexp.MustCompile(`(?i)token|secret|password|passwd|authorization|api[_-]?key|credential`)
-
-// StripSecrets removes top-level keys that look like credentials from a JSON
-// object. Non-object input is returned unchanged.
-func StripSecrets(args json.RawMessage) json.RawMessage {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(args, &m); err != nil || m == nil {
-		if len(args) == 0 {
-			return json.RawMessage(`{}`)
-		}
-		return args
-	}
-	for k := range m {
-		if sensitiveKey.MatchString(k) {
-			delete(m, k)
-		}
-	}
-	out, _ := json.Marshal(m)
-	return out
-}
 
 // SummarizeArgs returns a sha256 over the canonical args and a short,
 // redacted, single-line summary of the top-level fields: key names and value

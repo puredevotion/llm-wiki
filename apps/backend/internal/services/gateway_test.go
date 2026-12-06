@@ -32,22 +32,19 @@ var (
 	admin     = &domain.Agent{ID: "adm", Name: "adm", Status: domain.AgentActive, Kind: domain.AgentHuman}
 )
 
-func TestParkStripsSecretsAndDecideExecutesOnce(t *testing.T) {
+func TestDecideExecutesOnce(t *testing.T) {
 	g, _, _ := newGateway(t)
 	ctx := context.Background()
 	var runs int32
 	g.SetExecutor(func(ctx context.Context, a *domain.Approval) string {
 		atomic.AddInt32(&runs, 1)
-		if strings.Contains(string(a.Args), "hunter2") {
-			t.Error("secret reached executor")
-		}
 		return "ok"
 	})
-	a, err := g.Park(ctx, requester, "kb.manage_identity", "kb.identity:write", json.RawMessage(`{"action":"x","token":"hunter2"}`))
+	a, err := g.Park(ctx, requester, "kb.manage_identity", "kb.identity:write", json.RawMessage(`{"action":"x","note":"hunter2"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(a.Args), "hunter2") || a.Status != domain.ApprovalPending {
+	if a.Status != domain.ApprovalPending {
 		t.Fatalf("bad parked approval: %+v", a)
 	}
 
@@ -191,18 +188,6 @@ func TestSummarizeArgsNeverLeaksContent(t *testing.T) {
 	long := `{"` + strings.Repeat("k", 400) + `":1}`
 	if _, s := SummarizeArgs(json.RawMessage(long)); !strings.HasSuffix(s, "...") {
 		t.Error("long summary truncated")
-	}
-}
-
-func TestStripSecrets(t *testing.T) {
-	if got := string(StripSecrets(json.RawMessage(`{"a":1,"Password":"p"}`))); got != `{"a":1}` {
-		t.Errorf("got %s", got)
-	}
-	if got := string(StripSecrets(nil)); got != `{}` {
-		t.Errorf("nil: %s", got)
-	}
-	if got := string(StripSecrets(json.RawMessage(`[1]`))); got != `[1]` {
-		t.Errorf("array: %s", got)
 	}
 }
 

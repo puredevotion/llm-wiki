@@ -79,6 +79,7 @@ type Approval struct {
 	Tool         string          `json:"tool"`
 	Capability   string          `json:"capability"`
 	Args         json.RawMessage `json:"args"`
+	ArgsHash     string          `json:"args_hash"` // sha256 of the canonical args; verified before execution
 	Status       ApprovalStatus  `json:"status"`
 	CreatedAt    time.Time       `json:"created_at"`
 	ExpiresAt    time.Time       `json:"expires_at"`

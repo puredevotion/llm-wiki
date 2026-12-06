@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -128,8 +129,9 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 	if decision.Effect == policy.Approve && isAdminCapability(capability) {
 		decision = policy.Decision{Effect: policy.Deny, Reason: fmt.Sprintf("capability %s cannot be queued for approval", capability)}
 	}
-	safeArgs := services.StripSecrets(p.Arguments)
-	hash, summary := services.SummarizeArgs(safeArgs)
+	// The summary records key names and value shapes only (credential keys
+	// masked), never content.
+	hash, summary := services.SummarizeArgs(p.Arguments)
 	entry := &domain.AuditEntry{
 		Tool: p.Name, Capability: capability, Decision: decision.Effect.String(),
 		ArgsHash: hash, ArgsSummary: summary, RequestID: services.NewRequestID(),
@@ -156,7 +158,11 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 		_ = record("denied")
 		return toolError("denied: " + decision.Reason), nil
 	case policy.Approve:
-		a, err := g.Gateway.Park(ctx, agent, p.Name, capability, safeArgs)
+		a, err := g.Gateway.Park(ctx, agent, p.Name, capability, p.Arguments)
+		if errors.Is(err, services.ErrCredentialArgs) {
+			_ = record("rejected_credentials")
+			return toolError("refused: " + err.Error()), nil
+		}
 		if err != nil {
 			_ = record("error")
 			logger.ErrorContext(ctx, "failed to park approval", "error", err)
@@ -166,7 +172,7 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 		_ = record("pending")
 		body := map[string]any{
 			"status": "pending_approval", "approval_id": a.ID, "capability": capability,
-			"expires_at": a.ExpiresAt, "message": "This action needs approval. It will run once an admin approves it; poll kb.list_approvals or ask an admin.",
+			"expires_at": a.ExpiresAt, "message": "This action needs approval. It runs only after a human approves it; you cannot approve it yourself.",
 		}
 		text, _ := json.Marshal(body)
 		return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(text)}}, StructuredContent: body}, nil

@@ -94,6 +94,22 @@ func text(res *mcpsdk.CallToolResult) string {
 
 var createActorArgs = map[string]any{"action": "create_actor", "actor": map[string]any{"display_name": "Alice", "kind": "person"}, "token": "super-secret-arg"}
 
+// parkArgs carries no credential-looking keys, so it can be queued.
+var parkArgs = map[string]any{"action": "create_actor", "actor": map[string]any{"display_name": "Alice", "kind": "person"}}
+
+// A call that would be parked with credential-looking arguments is refused
+// with a clear error; nothing is stored.
+func TestGateRefusesToParkCredentials(t *testing.T) {
+	e := newGateEnv(t)
+	res := call(t, e.connect(t, e.limited), "kb.manage_identity", createActorArgs)
+	if !res.IsError || !strings.Contains(text(res), "credential") || !strings.Contains(text(res), "token") {
+		t.Fatalf("want credential refusal, got %s", text(res))
+	}
+	if list, _ := e.gate.Gateway.ListApprovals(context.Background(), "", 0); len(list) != 0 {
+		t.Fatalf("nothing may be queued: %+v", list)
+	}
+}
+
 func TestGateRejectsUnknownAndRevokedTokens(t *testing.T) {
 	e := newGateEnv(t)
 	for _, tok := range []string{"", "wrong"} {
@@ -182,7 +198,7 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 	limited := e.connect(t, e.limited)
 	admin := e.connect(t, e.operator)
 
-	res := call(t, limited, "kb.manage_identity", createActorArgs)
+	res := call(t, limited, "kb.manage_identity", parkArgs)
 	if res.IsError {
 		t.Fatalf("pending is not an error: %s", text(res))
 	}
@@ -253,7 +269,7 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 	e := newGateEnv(t)
 	limited, admin := e.connect(t, e.limited), e.connect(t, e.operator)
-	res := call(t, limited, "kb.manage_identity", createActorArgs)
+	res := call(t, limited, "kb.manage_identity", parkArgs)
 	id := res.StructuredContent.(map[string]any)["approval_id"].(string)
 	_ = admin
 	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, false); err != nil {

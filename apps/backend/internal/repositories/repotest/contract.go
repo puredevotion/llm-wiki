@@ -75,7 +75,7 @@ func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 	ctx := context.Background()
 	mk := func(id string, created time.Time, ttl time.Duration) *domain.Approval {
 		return &domain.Approval{ID: id, AgentID: "a1", Tool: "kb.manage_identity", Capability: "kb.identity:write",
-			Args: json.RawMessage(`{"action":"create_actor"}`), Status: domain.ApprovalPending, CreatedAt: created, ExpiresAt: created.Add(ttl)}
+			Args: json.RawMessage(`{"action":"create_actor"}`), ArgsHash: "hash-" + id, Status: domain.ApprovalPending, CreatedAt: created, ExpiresAt: created.Add(ttl)}
 	}
 	if err := repo.Create(ctx, mk("p1", base, time.Hour)); err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 		t.Fatal(err)
 	}
 	got, err := repo.FindByID(ctx, "p1")
-	if err != nil || got == nil || got.Status != domain.ApprovalPending || string(got.Args) != `{"action":"create_actor"}` || got.Capability != "kb.identity:write" {
+	if err != nil || got == nil || got.Status != domain.ApprovalPending || string(got.Args) != `{"action":"create_actor"}` || got.ArgsHash != "hash-p1" || got.Capability != "kb.identity:write" {
 		t.Fatalf("find: %+v %v", got, err)
 	}
 	if got, err := repo.FindByID(ctx, "zzz"); err != nil || got != nil {
