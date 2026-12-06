@@ -10,12 +10,12 @@ import (
 )
 
 func NewHandler(cfg config.Config, logger *slog.Logger, ingestion *services.IngestionService, searchSvc *services.SearchService, idSvc *services.IdentityService, timeSvc *services.TimelineService) http.Handler {
-	return requireBearer(cfg.AgentToken, mcpsdk.NewStreamableHTTPHandler(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc), nil))
+	return requireBearer(cfg.AgentToken, mcpsdk.NewStreamableHTTPHandler(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc), streamableOptions()))
 }
 
 func mcpServerFactory(cfg config.Config, logger *slog.Logger, ingestion *services.IngestionService, searchSvc *services.SearchService, idSvc *services.IdentityService, timeSvc *services.TimelineService) func(r *http.Request) *mcpsdk.Server {
 	return func(r *http.Request) *mcpsdk.Server {
-		server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "llm-wiki", Version: "0.1.0"}, &mcpsdk.ServerOptions{Instructions: serverInstructions})
+		server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "llm-wiki", Version: "0.1.0"}, serverOptions(serverInstructions))
 		registerSearchTool(server, logger, searchSvc)
 		registerIngestTool(server, logger, ingestion, cfg.AgentToken)
 		registerIdentityTools(server, logger, idSvc, cfg.AgentToken)
