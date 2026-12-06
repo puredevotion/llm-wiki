@@ -288,3 +288,37 @@ func assertJSONContentType(t *testing.T, res *httptest.ResponseRecorder) {
 		t.Fatalf("expected JSON content type, got %q", contentType)
 	}
 }
+
+func TestLandingPage(t *testing.T) {
+	server, _, _, _ := setupServer()
+
+	t.Run("root serves landing page without leaking secrets", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		res := httptest.NewRecorder()
+		server.Handler().ServeHTTP(res, req)
+		assertStatus(t, res, http.StatusOK)
+		if ct := res.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Fatalf("content type = %q, want text/html", ct)
+		}
+		body := res.Body.String()
+		for _, want := range []string{"kbase", "/mcp", "/kb", "install.sh"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("landing page missing %q", want)
+			}
+		}
+	})
+
+	t.Run("unknown path stays 404", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/nope", nil)
+		res := httptest.NewRecorder()
+		server.Handler().ServeHTTP(res, req)
+		assertStatus(t, res, http.StatusNotFound)
+	})
+
+	t.Run("invalid method", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		res := httptest.NewRecorder()
+		server.Handler().ServeHTTP(res, req)
+		assertStatus(t, res, http.StatusMethodNotAllowed)
+	})
+}

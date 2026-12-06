@@ -264,6 +264,7 @@ func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", s.landing)
 	mux.HandleFunc("/healthz", s.health)
 	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc))
 
@@ -281,6 +282,33 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api//", s.notFound)
 
 	return requestLogger(s.logger, mux)
+}
+
+const landingHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kbase</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}code,pre{background:#8881;padding:.1em .3em;border-radius:4px}pre{padding:.8em;overflow:auto}</style>
+</head><body>
+<h1>kbase</h1>
+<p>Personal knowledge base. This is an MCP server for AI agents, not a web app.</p>
+<ul>
+<li>MCP endpoint: <code>/mcp</code> (Bearer token required)</li>
+<li>Health: <code>/healthz</code></li>
+</ul>
+<h2>Use it from Claude Code</h2>
+<pre>agent-clients/claude-code/install.sh
+export NODE_EXTRA_CA_CERTS="$HOME/.claude/kbase-ca.crt"</pre>
+<p>Then in any Claude Code session: <code>/kb save: ...</code> or <code>/kb what do I know about ...</code></p>
+</body></html>
+`
+
+func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(landingHTML))
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
