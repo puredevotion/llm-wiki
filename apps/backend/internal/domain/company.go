@@ -66,6 +66,14 @@ func NormalizeCompanyName(name string) string {
 	return strings.Join(tokens, " ")
 }
 
+// NormalizeText lower-cases s, folds common diacritics and joins its letter
+// and digit runs with single spaces ("Café, Opening!" -> "cafe opening").
+func NormalizeText(s string) string {
+	return strings.Join(strings.FieldsFunc(foldExtra.Replace(fold(s)), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ")
+}
+
 // CompanyID is the deterministic id of a company with that normalised name.
 func CompanyID(normalized string) string {
 	sum := sha256.Sum256([]byte(normalized))

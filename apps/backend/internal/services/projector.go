@@ -214,9 +214,20 @@ func auditDerived(typ string) bool {
 	return false
 }
 
+// graphOnly reports event types that are projected to the graph but not the
+// timeline: company profile changes (one per company, so a large feed import
+// would flood the timeline). The import itself reaches the timeline once as
+// feed.imported; the news items already are timeline events (kind news).
+func graphOnly(typ string) bool {
+	return typ == domain.EventCompanyCreated || typ == domain.EventCompanyUpdated
+}
+
 func (p *Projector) recordTimeline(ctx context.Context, e *domain.DomainEvent, actorName string) error {
 	if auditDerived(e.Type) {
 		return nil // admin.audit:read-grade facts never enter the public timeline
+	}
+	if graphOnly(e.Type) {
+		return nil
 	}
 	id := "evt_" + e.ID
 	recordedAt := p.now().UTC()
@@ -387,6 +398,36 @@ func (p *Projector) projectGraph(ctx context.Context, e *domain.DomainEvent) err
 			return err
 		}
 		return p.edge(ctx, act, "Action", e.SubjectID, "Project", "ON")
+
+	case domain.EventFeedImported:
+		act, err := p.action(ctx, actionKey(e), e.Summary(""), e.Type, e.OccurredAt)
+		if err != nil {
+			return err
+		}
+		if err := p.performed(ctx, e.ActorID, act); err != nil {
+			return err
+		}
+		if err := p.ensureProjectNode(ctx, e.SubjectID, e.PayloadString("feed")); err != nil {
+			return err
+		}
+		return p.edge(ctx, act, "Action", e.SubjectID, "Project", "ON")
+
+	case domain.EventCompanyCreated, domain.EventCompanyUpdated:
+		act, err := p.action(ctx, actionKey(e), e.Summary(""), e.Type, e.OccurredAt)
+		if err != nil {
+			return err
+		}
+		if err := p.performed(ctx, e.ActorID, act); err != nil {
+			return err
+		}
+		props := map[string]any{}
+		if n := e.PayloadString("name"); n != "" {
+			props["name"] = n
+		}
+		if err := p.graph.UpsertNode(ctx, e.SubjectID, "Company", props); err != nil {
+			return err
+		}
+		return p.edge(ctx, act, "Action", e.SubjectID, "Company", "ON")
 	}
 	// Other (future) event types only reach the timeline until they get a
 	// graph mapping here.

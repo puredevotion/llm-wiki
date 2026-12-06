@@ -169,3 +169,9 @@ func TestEventSummariesForFeedsAndCompanies(t *testing.T) {
 		t.Error("news kind")
 	}
 }
+
+func TestNormalizeText(t *testing.T) {
+	if got := NormalizeText("  Café, Opening!  The  END "); got != "cafe opening the end" {
+		t.Fatalf("got %q", got)
+	}
+}
