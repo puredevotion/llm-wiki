@@ -1,0 +1,236 @@
+package services
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/policy"
+	"llm-wiki/apps/backend/internal/repositories"
+)
+
+var (
+	ErrApprovalNotFound = errors.New("approval not found")
+	ErrNotPending       = errors.New("approval is not pending")
+	ErrSelfApproval     = errors.New("an agent cannot decide its own approval request")
+)
+
+// DefaultApprovalTTL is how long a parked call waits for a decision.
+const DefaultApprovalTTL = 24 * time.Hour
+
+// Executor runs a tool call that was approved and returns a short result
+// status ("ok" or "error"). It is invoked at most once per approval.
+type Executor func(ctx context.Context, a *domain.Approval) string
+
+// GatewayService ties the policy engine to the approval queue and audit log.
+type GatewayService struct {
+	approvals repositories.ApprovalRepository
+	audit     repositories.AuditRepository
+	ttl       time.Duration
+	now       func() time.Time
+
+	mu       sync.RWMutex
+	executor Executor
+}
+
+func NewGatewayService(approvals repositories.ApprovalRepository, audit repositories.AuditRepository) *GatewayService {
+	return &GatewayService{approvals: approvals, audit: audit, ttl: DefaultApprovalTTL, now: time.Now}
+}
+
+// SetExecutor installs the function that runs approved calls.
+func (g *GatewayService) SetExecutor(e Executor) {
+	g.mu.Lock()
+	g.executor = e
+	g.mu.Unlock()
+}
+
+// NewRequestID returns an opaque id correlating audit rows with a call.
+func NewRequestID() string { return randomHex(8) }
+
+// Authorize evaluates the policy for one call.
+func (g *GatewayService) Authorize(agent *domain.Agent, capability string, args map[string]any) policy.Decision {
+	return policy.Evaluate(agent, capability, args)
+}
+
+// Park queues a call for approval. Secrets are stripped from the stored args.
+func (g *GatewayService) Park(ctx context.Context, agent *domain.Agent, tool, capability string, args json.RawMessage) (*domain.Approval, error) {
+	now := g.now().UTC()
+	a := &domain.Approval{
+		ID: randomHex(8), AgentID: agent.ID, Tool: tool, Capability: capability,
+		Args: StripSecrets(args), Status: domain.ApprovalPending, CreatedAt: now, ExpiresAt: now.Add(g.ttl),
+	}
+	if err := g.approvals.Create(ctx, a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ListApprovals expires stale entries first, then lists newest first.
+func (g *GatewayService) ListApprovals(ctx context.Context, status domain.ApprovalStatus, limit int) ([]*domain.Approval, error) {
+	if _, err := g.approvals.ExpirePending(ctx, g.now()); err != nil {
+		return nil, err
+	}
+	return g.approvals.List(ctx, status, clampLimit(limit))
+}
+
+// Decide approves or denies a pending call. An agent can never decide its own
+// request. When approving, the call is executed exactly once: only the caller
+// that wins the atomic pending->approved transition runs the executor, and an
+// execution failure is recorded, not retried.
+func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id string, approve bool) (*domain.Approval, error) {
+	if _, err := g.approvals.ExpirePending(ctx, g.now()); err != nil {
+		return nil, err
+	}
+	a, err := g.approvals.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if a == nil {
+		return nil, ErrApprovalNotFound
+	}
+	if a.AgentID == decider.ID {
+		return nil, ErrSelfApproval
+	}
+	status := domain.ApprovalDenied
+	if approve {
+		status = domain.ApprovalApproved
+	}
+	won, err := g.approvals.Decide(ctx, id, status, decider.ID, g.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	if !won {
+		return nil, fmt.Errorf("%w (status %s)", ErrNotPending, a.Status)
+	}
+	if approve {
+		a, err = g.approvals.FindByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		result := "no_executor"
+		g.mu.RLock()
+		exec := g.executor
+		g.mu.RUnlock()
+		if exec != nil {
+			result = exec(ctx, a)
+		}
+		if err := g.approvals.SetResult(ctx, id, result); err != nil {
+			return nil, err
+		}
+		hash, summary := SummarizeArgs(a.Args)
+		_ = g.Record(ctx, &domain.AuditEntry{
+			AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: "approved",
+			ArgsHash: hash, ArgsSummary: summary, ResultStatus: result, RequestID: NewRequestID(), ApprovalID: id,
+		})
+	}
+	return g.approvals.FindByID(ctx, id)
+}
+
+// Record appends an audit row, filling id and timestamp.
+func (g *GatewayService) Record(ctx context.Context, e *domain.AuditEntry) error {
+	if e.ID == "" {
+		e.ID = randomHex(8)
+	}
+	if e.CreatedAt.IsZero() {
+		e.CreatedAt = g.now().UTC()
+	}
+	return g.audit.Append(ctx, e)
+}
+
+func (g *GatewayService) ListAudit(ctx context.Context, agentID string, limit int) ([]*domain.AuditEntry, error) {
+	return g.audit.List(ctx, agentID, clampLimit(limit))
+}
+
+func clampLimit(n int) int {
+	if n <= 0 {
+		return 50
+	}
+	if n > 500 {
+		return 500
+	}
+	return n
+}
+
+var sensitiveKey = regexp.MustCompile(`(?i)token|secret|password|passwd|authorization|api[_-]?key|credential`)
+
+// StripSecrets removes top-level keys that look like credentials from a JSON
+// object. Non-object input is returned unchanged.
+func StripSecrets(args json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(args, &m); err != nil || m == nil {
+		if len(args) == 0 {
+			return json.RawMessage(`{}`)
+		}
+		return args
+	}
+	for k := range m {
+		if sensitiveKey.MatchString(k) {
+			delete(m, k)
+		}
+	}
+	out, _ := json.Marshal(m)
+	return out
+}
+
+// SummarizeArgs returns a sha256 over the canonical args and a short,
+// redacted, single-line summary of the top-level fields: key names and value
+// shapes (type and length) only, with credential-looking keys masked. Argument
+// content is never stored in the audit log.
+func SummarizeArgs(args json.RawMessage) (hash, summary string) {
+	var v any
+	if len(args) == 0 || json.Unmarshal(args, &v) != nil {
+		sum := sha256.Sum256(args)
+		return hex.EncodeToString(sum[:]), ""
+	}
+	canon, _ := json.Marshal(v)
+	sum := sha256.Sum256(canon)
+	hash = hex.EncodeToString(sum[:])
+	m, ok := v.(map[string]any)
+	if !ok {
+		return hash, ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+"="+summarizeValue(k, m[k]))
+	}
+	summary = strings.Join(parts, " ")
+	if r := []rune(summary); len(r) > 300 {
+		summary = string(r[:300]) + "..."
+	}
+	return hash, summary
+}
+
+func summarizeValue(key string, v any) string {
+	if sensitiveKey.MatchString(key) {
+		return "[redacted]"
+	}
+	// Only shape is recorded, never content, so free text cannot leak secrets.
+	switch t := v.(type) {
+	case string:
+		return fmt.Sprintf("str(%d)", len([]rune(t)))
+	case map[string]any:
+		return fmt.Sprintf("obj(%d)", len(t))
+	case []any:
+		return fmt.Sprintf("list(%d)", len(t))
+	case nil:
+		return "null"
+	case bool:
+		return fmt.Sprint(t)
+	default:
+		return "num"
+	}
+}
