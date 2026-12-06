@@ -58,6 +58,17 @@ func AgentContract(t *testing.T, repo repositories.AgentRepository) {
 	if ok, err := repo.SetStatus(ctx, "nope", domain.AgentRevoked); err != nil || ok {
 		t.Fatalf("set status on missing: %v %v", ok, err)
 	}
+	// Kind defaults to machine; kind and created_by round-trip.
+	if got, _ := repo.FindByID(ctx, "a1"); got.Kind != domain.AgentMachine || got.CreatedBy != "" {
+		t.Fatalf("default kind/created_by: %+v", got)
+	}
+	h := &domain.Agent{ID: "h1", Name: "human", TokenHash: "h3", Status: domain.AgentActive, Kind: domain.AgentHuman, CreatedBy: "a1", CreatedAt: base.Add(2 * time.Minute)}
+	if err := repo.Save(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.FindByID(ctx, "h1"); got.Kind != domain.AgentHuman || got.CreatedBy != "a1" {
+		t.Fatalf("kind/created_by roundtrip: %+v", got)
+	}
 }
 
 func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {

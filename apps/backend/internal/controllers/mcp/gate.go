@@ -88,8 +88,6 @@ func capabilityFor(tool string, args map[string]any) string {
 		return "kb.identity:write"
 	case "kb.list_approvals":
 		return policy.CapApprovalsRead
-	case "kb.decide_approval":
-		return policy.CapApprovalsDecide
 	case "kb.audit_log":
 		return policy.CapAuditRead
 	case "kb.manage_agents":

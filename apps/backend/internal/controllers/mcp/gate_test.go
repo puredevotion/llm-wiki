@@ -34,7 +34,8 @@ type gateEnv struct {
 	gate     *Gate
 	actors   *countingActorRepo
 	store    *memory.Store
-	limited  string // token of agent with approve-tier identity writes
+	human    *domain.Agent // the bootstrap human principal
+	limited  string        // token of agent with approve-tier identity writes
 	operator string // token of agent with exact admin grants
 }
 
@@ -52,7 +53,7 @@ func newGateEnv(t *testing.T) *gateEnv {
 	st := memory.NewStore()
 	actors := &countingActorRepo{}
 	idSvc := services.NewIdentityService(actors, &mockIdentityRepo{}, &mockGraphRepo{}, &mockOpRepo{})
-	gate := &Gate{Agents: services.NewAgentService(st.Agents(), "boot-token"), Gateway: services.NewGatewayService(st.Approvals(), st.Audit())}
+	gate := &Gate{Agents: services.NewAgentService(st.Agents(), "boot-token", services.WithHumanToken("owner-token")), Gateway: services.NewGatewayService(st.Approvals(), st.Audit())}
 	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "boot-token"}, logger, nil, nil, idSvc, nil, WithGate(gate)))
 	t.Cleanup(srv.Close)
 	_, token, err := gate.Agents.Create(context.Background(), "limited", []domain.Grant{
@@ -66,7 +67,8 @@ func newGateEnv(t *testing.T) *gateEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, limited: token, operator: op}
+	human, _ := gate.Agents.Authenticate(context.Background(), "owner-token")
+	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, human: human, limited: token, operator: op}
 }
 
 func (e *gateEnv) connect(t *testing.T, token string) *mcpsdk.ClientSession {
@@ -213,14 +215,17 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 		t.Error("stored approval args must not contain the token argument")
 	}
 
-	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "maybe"}); !r.IsError {
-		t.Error("bad decision value must fail")
+	// Approvals are decided by a human principal, never through MCP.
+	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "approve"}); !r.IsError {
+		t.Error("kb.decide_approval must not exist on MCP")
 	}
-	r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "approve"})
-	if r.IsError || e.actors.saves.Load() != 1 {
-		t.Fatalf("approve: %s saves=%d", text(r), e.actors.saves.Load())
+	if e.actors.saves.Load() != 0 {
+		t.Fatal("executed without a human decision")
 	}
-	if again := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "approve"}); !again.IsError {
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, true); err != nil || e.actors.saves.Load() != 1 {
+		t.Fatalf("approve: %v saves=%d", err, e.actors.saves.Load())
+	}
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, true); err == nil {
 		t.Error("second approval must fail")
 	}
 	if e.actors.saves.Load() != 1 {
@@ -254,8 +259,9 @@ func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 	limited, admin := e.connect(t, e.limited), e.connect(t, e.operator)
 	res := call(t, limited, "kb.manage_identity", createActorArgs)
 	id := res.StructuredContent.(map[string]any)["approval_id"].(string)
-	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "deny"}); r.IsError {
-		t.Fatal(text(r))
+	_ = admin
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, false); err != nil {
+		t.Fatal(err)
 	}
 	if e.actors.saves.Load() != 0 {
 		t.Fatal("denied approval executed")
@@ -342,10 +348,14 @@ func TestGatedToolSchemasAreClientFriendly(t *testing.T) {
 		}
 		checkSchema(t, tool.Name, "", schema)
 	}
-	for _, want := range []string{"kb.list_approvals", "kb.decide_approval", "kb.audit_log", "kb.manage_agents"} {
+	for _, want := range []string{"kb.list_approvals", "kb.audit_log"} {
 		if !names[want] {
 			t.Errorf("missing tool %s", want)
 		}
+	}
+	// Deciding approvals is human-only and REST-only.
+	if names["kb.decide_approval"] {
+		t.Error("kb.decide_approval must not be exposed over MCP")
 	}
 	// A call with no authenticated agent in context is denied (fail closed).
 	r, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "kb.search", Arguments: map[string]any{"query": "x"}})
@@ -366,7 +376,7 @@ func TestCapabilityFor(t *testing.T) {
 		{"kb.manage_timeline", map[string]any{"action": "record_event"}, "kb.timeline:write"},
 		{"kb.manage_identity", nil, "kb.identity:write"},
 		{"kb.list_approvals", nil, policy.CapApprovalsRead},
-		{"kb.decide_approval", nil, policy.CapApprovalsDecide},
+		{"kb.decide_approval", nil, "unmapped.kb.decide_approval"},
 		{"kb.audit_log", nil, policy.CapAuditRead},
 		{"kb.manage_agents", nil, policy.CapAgentsManage},
 		{"evil.tool", nil, "unmapped.evil.tool"},

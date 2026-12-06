@@ -29,7 +29,7 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := memory.NewStore()
-	agents := services.NewAgentService(st.Agents(), "boot")
+	agents := services.NewAgentService(st.Agents(), "boot", services.WithHumanToken("owner"))
 	gw := services.NewGatewayService(st.Approvals(), st.Audit())
 	s := NewServer(config.Config{AgentToken: "boot"}, logger, nil, nil, nil, nil, nil, nil).WithAgents(agents, gw)
 	_, tok, err := agents.Create(context.Background(), "limited", []domain.Grant{{Pattern: "kb.search:read", Tier: domain.TierAllow}})
@@ -103,35 +103,33 @@ func TestApprovalsAndAuditREST(t *testing.T) {
 	}
 
 	for _, body := range []string{``, `{`, `{"decision":"maybe"}`} {
-		if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, body); r.Code != http.StatusBadRequest {
+		if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", body); r.Code != http.StatusBadRequest {
 			t.Errorf("body %q: %d", body, r.Code)
 		}
 	}
-	if r := e.do("POST", "/api/v1/approvals/missing/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusNotFound {
+	// A machine agent holding admin.approvals:decide still cannot decide.
+	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusForbidden {
+		t.Errorf("machine decider must be forbidden: %d %s", r.Code, r.Body)
+	}
+	if r := e.do("POST", "/api/v1/approvals/missing/decision", "owner", `{"decision":"approve"}`); r.Code != http.StatusNotFound {
 		t.Errorf("missing: %d", r.Code)
 	}
-	r = e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`)
+	r = e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`)
 	var got domain.Approval
-	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Status != domain.ApprovalApproved || got.DecidedBy == "" {
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Status != domain.ApprovalApproved || got.DecidedBy != services.HumanBootstrapID {
 		t.Fatalf("approve: %d %s", r.Code, r.Body)
 	}
-	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusConflict {
+	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`); r.Code != http.StatusConflict {
 		t.Errorf("re-decide must conflict: %d", r.Code)
 	}
 }
 
 func TestSelfApprovalForbiddenREST(t *testing.T) {
 	e := newAgentEnv(t)
-	agents, _ := e.agents.List(context.Background())
-	var self *domain.Agent
-	for _, a := range agents {
-		if a.Name == "operator" {
-			self = a
-		}
-	}
-	// Park a request owned by the deciding agent itself.
-	a, _ := e.gateway.Park(context.Background(), self, "t", "c", nil)
-	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusForbidden {
+	owner, _ := e.agents.Authenticate(context.Background(), "owner")
+	// Park a request owned by the deciding human itself.
+	a, _ := e.gateway.Park(context.Background(), owner, "t", "c", nil)
+	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`); r.Code != http.StatusForbidden {
 		t.Errorf("self approval: %d", r.Code)
 	}
 }

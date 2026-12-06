@@ -38,4 +38,4 @@ const serverInstructions = `Personal knowledge base ("kb"). Pick the tool by int
 - Record a dated thing (meeting, milestone, task, decision, log) or ask "what happened between X and Y": kb.manage_timeline (record_event / get_timeline / relate_event).
 - Add or link people, agents and teams: kb.manage_identity (create_actor / create_team / add_member / set_manager).
 Timestamps are RFC3339, for example 2026-12-06T10:00:00Z. IDs are optional on create and returned in the result.
-A call may return status "pending_approval" with an approval_id: it is queued, not failed, and runs once an admin approves it (kb.list_approvals, kb.decide_approval). A "denied:" error means your agent has no grant for that capability.`
+A call may return status "pending_approval" with an approval_id: it is queued, not failed, and runs only after a human approves it outside MCP; you cannot approve it yourself. kb.list_approvals shows its status if you hold that grant. A "denied:" error means your agent has no grant for that capability; do not retry it.`

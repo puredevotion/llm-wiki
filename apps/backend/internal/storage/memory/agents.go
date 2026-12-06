@@ -34,6 +34,9 @@ func (s *Store) Audit() Audit         { return Audit{s} }
 func cloneAgent(a *domain.Agent) *domain.Agent {
 	c := *a
 	c.Grants = append([]domain.Grant(nil), a.Grants...)
+	if c.Kind == "" {
+		c.Kind = domain.AgentMachine
+	}
 	return &c
 }
 

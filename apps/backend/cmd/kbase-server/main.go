@@ -89,7 +89,11 @@ func run() error {
 	timeSvc := services.NewTimelineService(sqlStore.Timeline(), graphStore.Graph(), sqlStore.Operations())
 	graphSvc := services.NewGraphService(graphStore.Graph())
 
-	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken)
+	humanToken := cfg.HumanBootstrapToken()
+	if humanToken == "" {
+		logger.Warn("KBASE_HUMAN_TOKEN unset, default or equal to KBASE_AGENT_TOKEN: no bootstrap human principal; approvals cannot be decided until a human agent exists")
+	}
+	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken, services.WithHumanToken(humanToken))
 	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit())
 	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).WithAgents(agentSvc, gatewaySvc)
 	httpServer := &http.Server{

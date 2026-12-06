@@ -42,15 +42,6 @@ type ListApprovalsOutput struct {
 	Approvals []*ApprovalView `json:"approvals"`
 }
 
-type DecideApprovalInput struct {
-	ApprovalID string `json:"approval_id" jsonschema:"ID of the pending approval, from the pending_approval result or kb.list_approvals"`
-	Decision   string `json:"decision" jsonschema:"approve or deny; approve runs the parked call exactly once"`
-}
-
-type DecideApprovalOutput struct {
-	Approval *ApprovalView `json:"approval"`
-}
-
 type AuditLogInput struct {
 	AgentID string `json:"agent_id,omitempty" jsonschema:"optional filter: only entries for this agent ID"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"maximum entries to return, newest first, default 50, maximum 500"`
@@ -77,7 +68,7 @@ type ManageAgentsOutput struct {
 func registerAdminTools(server *mcpsdk.Server, g *Gate) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.list_approvals",
-		Description: "List tool calls parked for approval (admin only). Optional status filter and limit.",
+		Description: "List tool calls parked for approval (read-only; needs the admin.approvals:read grant). Optional status filter and limit. Approvals are decided by a human over REST, never through MCP.",
 	}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ListApprovalsInput) (*mcpsdk.CallToolResult, ListApprovalsOutput, error) {
 		list, err := g.Gateway.ListApprovals(ctx, domain.ApprovalStatus(in.Status), in.Limit)
 		if err != nil {
@@ -88,23 +79,6 @@ func registerAdminTools(server *mcpsdk.Server, g *Gate) {
 			views = append(views, approvalView(a))
 		}
 		return nil, ListApprovalsOutput{Approvals: views}, nil
-	})
-
-	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "kb.decide_approval",
-		Description: "Approve or deny a pending approval (admin only). Approving runs the parked call exactly once. An agent cannot decide its own request.",
-	}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, in DecideApprovalInput) (*mcpsdk.CallToolResult, DecideApprovalOutput, error) {
-		if in.Decision != "approve" && in.Decision != "deny" {
-			return nil, DecideApprovalOutput{}, errors.New("decision must be approve or deny")
-		}
-		if in.ApprovalID == "" {
-			return nil, DecideApprovalOutput{}, errors.New("approval_id is required")
-		}
-		a, err := g.Gateway.Decide(ctx, agentFrom(ctx), in.ApprovalID, in.Decision == "approve")
-		if err != nil {
-			return nil, DecideApprovalOutput{}, err
-		}
-		return nil, DecideApprovalOutput{Approval: approvalView(a)}, nil
 	})
 
 	mcpsdk.AddTool(server, &mcpsdk.Tool{

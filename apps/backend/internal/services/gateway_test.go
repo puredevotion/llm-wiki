@@ -25,7 +25,7 @@ func newGateway(t *testing.T) (*GatewayService, *memory.Store, *time.Time) {
 
 var (
 	requester = &domain.Agent{ID: "req", Name: "req", Status: domain.AgentActive}
-	admin     = &domain.Agent{ID: "adm", Name: "adm", Status: domain.AgentActive}
+	admin     = &domain.Agent{ID: "adm", Name: "adm", Status: domain.AgentActive, Kind: domain.AgentHuman}
 )
 
 func TestParkStripsSecretsAndDecideExecutesOnce(t *testing.T) {
@@ -89,7 +89,8 @@ func TestDecideRules(t *testing.T) {
 	}
 
 	a := park()
-	if _, err := g.Decide(ctx, requester, a.ID, true); !errors.Is(err, ErrSelfApproval) {
+	own, _ := g.Park(ctx, admin, "t", "c:write", json.RawMessage(`{}`))
+	if _, err := g.Decide(ctx, admin, own.ID, true); !errors.Is(err, ErrSelfApproval) {
 		t.Errorf("self approval must fail, got %v", err)
 	}
 	if _, err := g.Decide(ctx, admin, "nope", true); !errors.Is(err, ErrApprovalNotFound) {
@@ -112,7 +113,11 @@ func TestDecideRules(t *testing.T) {
 		t.Error("expired approval executed")
 	}
 	list, _ := g.ListApprovals(ctx, domain.ApprovalExpired, 0)
-	if len(list) != 1 || list[0].ID != b.ID {
+	var expiredB bool
+	for _, x := range list {
+		expiredB = expiredB || x.ID == b.ID
+	}
+	if len(list) != 2 || !expiredB {
 		t.Errorf("expired list: %+v", list)
 	}
 }

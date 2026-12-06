@@ -26,6 +26,13 @@ func (s *Store) Audit() repositories.AuditRepository        { return &auditRepo{
 
 type agentRepo struct{ *Store }
 
+func kindOrDefault(k domain.AgentKind) domain.AgentKind {
+	if k == "" {
+		return domain.AgentMachine
+	}
+	return k
+}
+
 func (r *agentRepo) Save(ctx context.Context, a *domain.Agent) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -33,8 +40,8 @@ func (r *agentRepo) Save(ctx context.Context, a *domain.Agent) error {
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO agents (id, name, token_hash, status, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, token_hash=excluded.token_hash, status=excluded.status",
-		a.ID, a.Name, a.TokenHash, string(a.Status), fmtTS(a.CreatedAt)); err != nil {
+		"INSERT INTO agents (id, name, token_hash, status, created_at, kind, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, token_hash=excluded.token_hash, status=excluded.status, kind=excluded.kind",
+		a.ID, a.Name, a.TokenHash, string(a.Status), fmtTS(a.CreatedAt), string(kindOrDefault(a.Kind)), a.CreatedBy); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_grants WHERE agent_id = ?", a.ID); err != nil {
@@ -49,19 +56,19 @@ func (r *agentRepo) Save(ctx context.Context, a *domain.Agent) error {
 }
 
 func (r *agentRepo) load(ctx context.Context, where string, args ...any) ([]*domain.Agent, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id, name, token_hash, status, created_at FROM agents "+where+" ORDER BY created_at ASC, id ASC", args...)
+	rows, err := r.db.QueryContext(ctx, "SELECT id, name, token_hash, status, created_at, kind, created_by FROM agents "+where+" ORDER BY created_at ASC, id ASC", args...)
 	if err != nil {
 		return nil, err
 	}
 	var out []*domain.Agent
 	for rows.Next() {
 		a := &domain.Agent{}
-		var status, created string
-		if err := rows.Scan(&a.ID, &a.Name, &a.TokenHash, &status, &created); err != nil {
+		var status, created, kind string
+		if err := rows.Scan(&a.ID, &a.Name, &a.TokenHash, &status, &created, &kind, &a.CreatedBy); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		a.Status, a.CreatedAt = domain.AgentStatus(status), parseTS(created)
+		a.Status, a.CreatedAt, a.Kind = domain.AgentStatus(status), parseTS(created), domain.AgentKind(kind)
 		out = append(out, a)
 	}
 	if err := rows.Close(); err != nil {

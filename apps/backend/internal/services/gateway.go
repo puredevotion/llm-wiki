@@ -22,6 +22,7 @@ var (
 	ErrApprovalNotFound = errors.New("approval not found")
 	ErrNotPending       = errors.New("approval is not pending")
 	ErrSelfApproval     = errors.New("an agent cannot decide its own approval request")
+	ErrNotHuman         = errors.New("only a human principal may decide approvals")
 )
 
 // DefaultApprovalTTL is how long a parked call waits for a decision.
@@ -82,11 +83,14 @@ func (g *GatewayService) ListApprovals(ctx context.Context, status domain.Approv
 	return g.approvals.List(ctx, status, clampLimit(limit))
 }
 
-// Decide approves or denies a pending call. An agent can never decide its own
-// request. When approving, the call is executed exactly once: only the caller
+// Decide approves or denies a pending call. Only a human principal may
+// decide, and never its own request. When approving, the call is executed exactly once: only the caller
 // that wins the atomic pending->approved transition runs the executor, and an
 // execution failure is recorded, not retried.
 func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id string, approve bool) (*domain.Approval, error) {
+	if !decider.IsHuman() {
+		return nil, ErrNotHuman
+	}
 	if _, err := g.approvals.ExpirePending(ctx, g.now()); err != nil {
 		return nil, err
 	}

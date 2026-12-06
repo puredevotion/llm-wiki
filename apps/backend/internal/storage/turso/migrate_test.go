@@ -171,6 +171,29 @@ func TestMigrateDirRealMigrationsOnFreshDatabase(t *testing.T) {
 	}
 }
 
+// Upgrading the production shape (000001+000002 applied the old way, agents
+// present) with the real files keeps existing agents as machines.
+func TestMigrateDirUpgradeKeepsAgentsAsMachines(t *testing.T) {
+	s := newEmptyStore(t)
+	ctx := context.Background()
+	for _, f := range []string{"000001_initial.sql", "000002_agent_safety.sql"} {
+		b, _ := os.ReadFile(filepath.Join("../../../migrations", f))
+		if err := s.Migrate(ctx, string(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec("INSERT INTO agents (id, name, token_hash, status, created_at) VALUES ('old', 'old', 'h', 'active', '2026-01-01T00:00:00.000000000Z')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MigrateDir(ctx, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Agents().FindByID(ctx, "old")
+	if err != nil || a == nil || a.Kind != "machine" || a.CreatedBy != "" {
+		t.Fatalf("upgraded agent: %+v %v", a, err)
+	}
+}
+
 func TestMigrationVersion(t *testing.T) {
 	for in, want := range map[string]string{
 		"/x/000001_initial.sql": "000001",

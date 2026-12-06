@@ -11,9 +11,12 @@ import (
 
 // Config contains process-level settings.
 type Config struct {
-	AppEnv       string
-	HTTPAddr     string
-	AgentToken   string
+	AppEnv     string
+	HTTPAddr   string
+	AgentToken string
+	// HumanToken (KBASE_HUMAN_TOKEN, optional) bootstraps the human
+	// principal that decides approvals and manages agents.
+	HumanToken   string
 	TursoDSN     string
 	GraphDBPath  string
 	OpenAIAPIKey string
@@ -40,6 +43,16 @@ func (c Config) Validate() error {
 	return nil
 }
 
+// HumanBootstrapToken returns the token for the bootstrap human principal,
+// or "" (no human bootstrap) when it is unset, the well-known default token
+// or the same as the machine agent token. It fails closed.
+func (c Config) HumanBootstrapToken() string {
+	if c.HumanToken == "" || c.HumanToken == DefaultAgentToken || c.HumanToken == c.AgentToken {
+		return ""
+	}
+	return c.HumanToken
+}
+
 func FromEnv() Config {
 	// 1. Determine environment
 	appEnv := os.Getenv("APP_ENV")
@@ -63,6 +76,7 @@ func FromEnv() Config {
 		AppEnv:       appEnv,
 		HTTPAddr:     envOrDefault("KBASE_HTTP_ADDR", ":8080"),
 		AgentToken:   envOrDefault("KBASE_AGENT_TOKEN", DefaultAgentToken),
+		HumanToken:   os.Getenv("KBASE_HUMAN_TOKEN"),
 		TursoDSN:     envOrDefault("KBASE_TURSO_DSN", "file:kbase.db"),
 		GraphDBPath:  envOrDefault("KBASE_GRAPH_DB_PATH", "kbase_graph"),
 		OpenAIAPIKey: os.Getenv("OPENAI_API_KEY"),
