@@ -13,11 +13,11 @@ import (
 func TestTimelineToolHandler(t *testing.T) {
 	agentToken := "test-token"
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	
+
 	events := &mockTimelineRepo{events: make(map[string]*domain.Event)}
 	graph := &mockGraphRepo{}
 	ops := &mockOpRepo{}
-	
+
 	timeSvc := services.NewTimelineService(events, graph, ops)
 	handler := timelineToolHandler(logger, timeSvc, agentToken)
 
@@ -25,8 +25,8 @@ func TestTimelineToolHandler(t *testing.T) {
 		input := TimelineInput{
 			Token:  "test-token",
 			Action: "record_event",
-			Event: &domain.Event{
-				Kind:  domain.EventMilestone,
+			Event: &EventInput{
+				Kind:  "milestone",
 				Title: "Beta Launch",
 			},
 		}
@@ -101,7 +101,7 @@ func TestTimelineToolHandler(t *testing.T) {
 	t.Run("Record Event Fail", func(t *testing.T) {
 		events.fail = true
 		defer func() { events.fail = false }()
-		input := TimelineInput{Token: "test-token", Action: "record_event", Event: &domain.Event{}}
+		input := TimelineInput{Token: "test-token", Action: "record_event", Event: &EventInput{}}
 		_, _, err := handler(context.Background(), nil, input)
 		if err == nil {
 			t.Error("expected error")
@@ -151,4 +151,26 @@ func TestTimelineToolHandler(t *testing.T) {
 			t.Error("expected unsupported action error")
 		}
 	})
+}
+
+func TestEventInputValidation(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      EventInput
+		wantErr bool
+	}{
+		{"valid", EventInput{Kind: "meeting", Title: "Sync", OccurredAt: "2026-12-06T10:00:00Z"}, false},
+		{"bad kind", EventInput{Kind: "party", Title: "x"}, true},
+		{"missing title", EventInput{Kind: "log"}, true},
+		{"bad time", EventInput{Kind: "log", Title: "x", StartsAt: "yesterday"}, true},
+	}
+	for _, c := range cases {
+		ev, err := c.in.toDomain()
+		if (err != nil) != c.wantErr {
+			t.Errorf("%s: err=%v wantErr=%v", c.name, err, c.wantErr)
+		}
+		if err == nil && ev.Title != c.in.Title {
+			t.Errorf("%s: title not carried over", c.name)
+		}
+	}
 }

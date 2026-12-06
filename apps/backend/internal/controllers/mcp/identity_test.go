@@ -6,19 +6,18 @@ import (
 	"log/slog"
 	"testing"
 
-	"llm-wiki/apps/backend/internal/domain"
 	"llm-wiki/apps/backend/internal/services"
 )
 
 func TestIdentityToolHandler(t *testing.T) {
 	agentToken := "test-token"
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	
+
 	actors := &mockActorRepo{}
 	identity := &mockIdentityRepo{}
 	graph := &mockGraphRepo{}
 	ops := &mockOpRepo{}
-	
+
 	idSvc := services.NewIdentityService(actors, identity, graph, ops)
 	handler := identityToolHandler(logger, idSvc, agentToken)
 
@@ -26,7 +25,7 @@ func TestIdentityToolHandler(t *testing.T) {
 		input := IdentityInput{
 			Token:  "test-token",
 			Action: ActionCreateActor,
-			Actor: &domain.Actor{
+			Actor: &ActorInput{
 				DisplayName: "Alice",
 				Kind:        "person",
 			},
@@ -44,7 +43,7 @@ func TestIdentityToolHandler(t *testing.T) {
 		input := IdentityInput{
 			Token:  "test-token",
 			Action: ActionCreateTeam,
-			Team: &domain.Team{
+			Team: &TeamInput{
 				Name: "Core",
 			},
 		}
@@ -76,10 +75,10 @@ func TestIdentityToolHandler(t *testing.T) {
 
 	t.Run("Set Manager", func(t *testing.T) {
 		input := IdentityInput{
-			Token:     "test-token",
-			Action:    ActionSetManager,
-			ActorID:   "a1",
-			TargetID:  "a2", // Manager
+			Token:    "test-token",
+			Action:   ActionSetManager,
+			ActorID:  "a1",
+			TargetID: "a2", // Manager
 		}
 		_, output, err := handler(context.Background(), nil, input)
 		if err != nil {
@@ -105,4 +104,21 @@ func TestIdentityToolHandler(t *testing.T) {
 			t.Error("expected unsupported action error")
 		}
 	})
+}
+
+func TestIdentityToolValidation(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	idSvc := services.NewIdentityService(&mockActorRepo{}, &mockIdentityRepo{}, &mockGraphRepo{}, &mockOpRepo{})
+	h := identityToolHandler(logger, idSvc, "tok")
+	for name, in := range map[string]IdentityInput{
+		"bad actor kind":     {Token: "tok", Action: ActionCreateActor, Actor: &ActorInput{Kind: "robot", DisplayName: "x"}},
+		"missing actor name": {Token: "tok", Action: ActionCreateActor, Actor: &ActorInput{Kind: "person"}},
+		"missing team name":  {Token: "tok", Action: ActionCreateTeam, Team: &TeamInput{}},
+		"add_member no ids":  {Token: "tok", Action: ActionAddMember},
+		"set_manager no ids": {Token: "tok", Action: ActionSetManager, ActorID: "a"},
+	} {
+		if _, _, err := h(context.Background(), nil, in); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
 }
