@@ -69,3 +69,4 @@ Web / Android / iOS clients <------ offline-first sync ------+
 - [Go library selection](library-selection.md)
 - [Domain model](domain-model.md)
 - [Sync strategy](sync.md)
+- [News feeds and company profiles](feeds.md) (ADR 0008)
