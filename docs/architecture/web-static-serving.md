@@ -1,7 +1,7 @@
 # Serving the web UI (apps/kb-web)
 
-Status: plan. Nothing here changes the Go backend or the homelab; it records how the built
-`apps/kb-web/dist` is meant to be served so the backend and deployment streams can implement it.
+Status: Option A implemented (`apps/backend/internal/webui`, `scripts/build-web-embed.sh`, the web
+stage in `apps/backend/Dockerfile`). Option B stays documented as the fallback.
 
 ## Constraints
 
@@ -16,7 +16,7 @@ Status: plan. Nothing here changes the Go backend or the homelab; it records how
 - `/api/v1/*` and `/healthz` stay with the backend. The worker leaves them to the network and only
   keeps `GET /api/v1/overview` and `GET /api/v1/tasks` for offline reading.
 
-## Option A: the backend binary serves the bundle (recommended first)
+## Option A: the backend binary serves the bundle (implemented)
 
 `kbase-server` embeds `dist/` with `embed.FS` and serves it for every path that is not `/api/`,
 `/mcp`, `/oauth`, `/.well-known` or `/healthz`, with `index.html` as the fallback (not needed for
@@ -32,6 +32,32 @@ routing, but it makes `/` and unknown paths behave).
   connect-src 'self'; worker-src 'self'; frame-ancestors 'none'` (Tamagui injects style tags, hence
   `unsafe-inline` for styles only).
 - Cost: UI-only changes rebuild and redeploy the backend image.
+
+### As implemented
+
+- `internal/webui` embeds `internal/webui/dist` (`//go:embed all:dist`). Only `dist/.gitkeep` is
+  tracked (`.gitignore` drops the rest), so the backend builds and tests without Node; such a binary
+  answers `/` with the old landing page and 404s other UI paths.
+- `rest.Server` mounts it as the mux `/` catch-all, the least specific pattern, so every existing
+  route, guard and audit wins. `/api//` already claims everything under `/api/`; the handler also
+  refuses `/api`, `/mcp`, `/oauth`, `/.well-known` and `/healthz` (segment-wise, after cleaning) with
+  a plain 404, so an unknown API path never becomes `index.html`.
+- Unknown non-API `GET`/`HEAD` paths serve `index.html`; a missing `/assets/*` file is a 404 (an
+  HTML body under an immutable JS URL would poison caches). Dotfiles and traversal are refused;
+  other methods get 405.
+- Headers: `no-cache` on everything outside `/assets/`, with a strong ETag (sha256, computed at
+  start) so revalidation is a 304; `public, max-age=31536000, immutable` on `/assets/*`;
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`; and
+  `default-src 'self'; script-src 'self' 'sha256-...'; style-src 'self' 'unsafe-inline'; img-src
+  'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self';
+  form-action 'self'; object-src 'none'; frame-ancestors 'none'`. The `sha256` sources are the
+  inline scripts of the embedded `index.html` (the theme pre-paint snippet), hashed at start, so
+  scripts never need `'unsafe-inline'`.
+- Build: `scripts/build-web-embed.sh` (`pnpm install --frozen-lockfile`, `pnpm build`, copy `dist/`
+  without `*.map` into the embed directory; `SKIP_WEB_INSTALL=1`, `SKIP_WEB_BUILD=1`,
+  `KEEP_SOURCEMAPS=1`). The Dockerfile's `web` stage (`node:24-bookworm-slim`, corepack pnpm) does
+  the same and the Go stage refuses to build without `dist/index.html`. The homelab Dagger pipeline
+  mirrors it.
 
 ## Option B: a separate static image behind Traefik
 

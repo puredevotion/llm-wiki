@@ -3,3 +3,11 @@ third_party/go-ladybug/lib
 **/node_modules
 apps/android
 apps/web
+# kb-web build outputs: the image builds its own bundle in the web stage.
+apps/kb-web/dist
+apps/kb-web/coverage
+apps/kb-web/test-results
+apps/kb-web/playwright-report
+apps/kb-web/.tamagui
+apps/backend/internal/webui/dist/*
+!apps/backend/internal/webui/dist/.gitkeep

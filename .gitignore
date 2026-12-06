@@ -35,4 +35,8 @@ data/
 
 # Prebuilt liblbug is fetched by third_party/go-ladybug/download_lbug.sh
 third_party/go-ladybug/lib/
+
+# Built web UI copied in by scripts/build-web-embed.sh; only the placeholder is tracked.
+apps/backend/internal/webui/dist/*
+!apps/backend/internal/webui/dist/.gitkeep
 .claude/worktrees/

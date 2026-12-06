@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"llm-wiki/apps/backend/internal/config"
@@ -297,8 +298,11 @@ func assertJSONContentType(t *testing.T, res *httptest.ResponseRecorder) {
 	}
 }
 
+// TestLandingPage pins the placeholder build (no web bundle embedded): / keeps the
+// landing page and unknown paths stay 404. With a real bundle see webui_test.go.
 func TestLandingPage(t *testing.T) {
 	server, _, _, _ := setupServer()
+	server.WithWebUI(fstest.MapFS{".gitkeep": {}})
 
 	t.Run("root serves landing page without leaking secrets", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
