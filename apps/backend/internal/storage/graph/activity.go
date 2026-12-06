@@ -23,7 +23,7 @@ type activityRepo struct{ *Store }
 // that names each.
 var relatedLabels = []struct{ label, nameProp string }{
 	{"Zettel", "title"}, {"Source", "title"}, {"Project", "name"}, {"Task", "title"}, {"Topic", "name"},
-	{"Person", "name"}, {"Actor", "name"}, {"Approval", "tool"},
+	{"Person", "name"}, {"Actor", "name"}, {"Approval", "tool"}, {"Company", "name"},
 }
 
 func (r *activityRepo) ActionKeys(ctx context.Context, entityID string, limit int) ([]string, error) {

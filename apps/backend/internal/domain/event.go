@@ -23,6 +23,9 @@ const (
 	EventTaskCompleted     = "task.completed"
 	EventProjectCreated    = "project.created"
 	EventProjectUpdated    = "project.updated"
+	EventCompanyCreated    = "company.created"
+	EventCompanyUpdated    = "company.updated"
+	EventFeedImported      = "feed.imported"
 )
 
 // DomainEvent is an immutable fact ("who did what, when, to what") written to
@@ -62,6 +65,16 @@ func (e *DomainEvent) PayloadStrings(key string) []string {
 	return out
 }
 
+// PayloadInt reads one top-level numeric field of the payload (0 when absent).
+func (e *DomainEvent) PayloadInt(key string) int {
+	var m map[string]any
+	if json.Unmarshal(e.Payload, &m) != nil {
+		return 0
+	}
+	f, _ := m[key].(float64)
+	return int(f)
+}
+
 // Summary is a one-line human readable description of the event.
 func (e *DomainEvent) Summary(actorName string) string {
 	if actorName == "" {
@@ -94,6 +107,13 @@ func (e *DomainEvent) Summary(actorName string) string {
 		return fmt.Sprintf("%s created project %q", actorName, e.PayloadString("name"))
 	case EventProjectUpdated:
 		return fmt.Sprintf("%s updated project %q", actorName, e.PayloadString("name"))
+	case EventCompanyCreated:
+		return fmt.Sprintf("%s created company %q", actorName, e.PayloadString("name"))
+	case EventCompanyUpdated:
+		return fmt.Sprintf("%s updated company %q", actorName, e.PayloadString("name"))
+	case EventFeedImported:
+		return fmt.Sprintf("%s imported feed %q (%d new, %d updated events)", actorName, e.PayloadString("feed"),
+			e.PayloadInt("created_events"), e.PayloadInt("updated_events"))
 	}
 	return strings.TrimSpace(actorName + " " + e.Type)
 }

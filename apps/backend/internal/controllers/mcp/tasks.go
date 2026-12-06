@@ -19,10 +19,14 @@ func WithTasks(projects *services.ProjectService, tasks *services.TaskService) O
 // ungatedTaskOptions carries the task services into the internal, ungated
 // server that runs approved calls.
 func ungatedTaskOptions(o options) []Option {
-	if o.projects == nil || o.tasks == nil {
-		return nil
+	var out []Option
+	if o.projects != nil && o.tasks != nil {
+		out = append(out, WithTasks(o.projects, o.tasks))
 	}
-	return []Option{WithTasks(o.projects, o.tasks)}
+	if o.companies != nil && o.feeds != nil {
+		out = append(out, WithFeeds(o.companies, o.feeds))
+	}
+	return out
 }
 
 // Actions of kb.manage_project and kb.manage_task.

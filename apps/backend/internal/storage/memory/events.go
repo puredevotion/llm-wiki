@@ -52,6 +52,15 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 	for k, v := range s.tasks {
 		tasks[k] = cloneTask(v)
 	}
+	companies := make(map[string]*domain.Company, len(s.companies))
+	for k, v := range s.companies {
+		companies[k] = domain.CloneCompany(v)
+	}
+	timeline := make(map[string]*domain.Event, len(s.timeline))
+	for k, v := range s.timeline {
+		timeline[k] = cloneTimelineEvent(v)
+	}
+	companyLinks, projectLinks := copyLinks(s.companyLinks), copyLinks(s.projectLinks)
 	events := append([]*eventRow(nil), s.events...)
 	rows := make([]eventRow, len(events))
 	for i, e := range events {
@@ -62,6 +71,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 		s.mu.Lock()
 		s.agents, s.approvals, s.audit = agents, approvals, audit
 		s.projects, s.tasks = projects, tasks
+		s.companies, s.timeline, s.companyLinks, s.projectLinks = companies, timeline, companyLinks, projectLinks
 		s.events = events
 		for i, e := range events {
 			*e = rows[i]
@@ -70,6 +80,14 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 		return err
 	}
 	return nil
+}
+
+func copyLinks(in map[linkKey]domain.EventLink) map[linkKey]domain.EventLink {
+	out := make(map[linkKey]domain.EventLink, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func (r Events) Publish(_ context.Context, e *domain.DomainEvent) error {

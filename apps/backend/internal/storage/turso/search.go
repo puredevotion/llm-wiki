@@ -51,6 +51,8 @@ func (r *searchRepo) SearchAll(ctx context.Context, q domain.SearchQuery) ([]*do
 			hits, err = r.like(ctx, kind, terms, limit, "SELECT id, title, COALESCE(uri, ''), kind FROM sources WHERE ", []string{"title", "COALESCE(uri, '')"})
 		case domain.SearchKindEvent:
 			hits, err = r.like(ctx, kind, terms, limit, "SELECT id, title, body, kind FROM events WHERE ", []string{"title", "body"})
+		case domain.SearchKindCompany:
+			hits, err = r.like(ctx, kind, terms, limit, "SELECT id, name, description, '' FROM companies WHERE ", []string{"name", "aliases_json", "description"})
 		}
 		if err != nil {
 			return nil, fmt.Errorf("search %s: %w", kind, err)

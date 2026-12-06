@@ -121,10 +121,15 @@ func run() error {
 	projectSvc := services.NewProjectService(sqlStore.Projects(), graphStore.Graph(), taskEvents)
 	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph(), taskEvents)
 	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gatewaySvc.CountPending)
+	// News feeds: company profiles and idempotent feed import (company.* and
+	// feed.imported go to the same outbox, in the same transaction).
+	companySvc := services.NewCompanyService(sqlStore.Companies(), sqlStore.EventLinks(), sqlStore.Timeline(), graphStore.Graph(), taskEvents)
+	feedSvc := services.NewFeedImportService(companySvc, projectSvc, sqlStore.Timeline(), sqlStore.EventLinks(), sqlStore.Operations(), graphStore.Graph(), taskEvents)
 	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
 		WithAgents(agentSvc, gatewaySvc).
 		WithActivity(activitySvc).
-		WithTasks(projectSvc, taskSvc, overviewSvc)
+		WithTasks(projectSvc, taskSvc, overviewSvc).
+		WithFeeds(companySvc, feedSvc)
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})

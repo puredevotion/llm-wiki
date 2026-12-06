@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 
 	lb "github.com/LadybugDB/go-ladybug"
 	"llm-wiki/apps/backend/internal/domain"
@@ -13,6 +15,10 @@ import (
 
 type Store struct {
 	db *lb.Database
+	// writeMu serialises writes: LadybugDB allows one write transaction at a
+	// time and fails (rather than waits) on a second, so the projector and
+	// services writing concurrently would otherwise conflict.
+	writeMu sync.Mutex
 }
 
 // identRe matches labels, relationship types and property names; they are
@@ -75,6 +81,8 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) Migrate(ctx context.Context) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	conn, err := lb.OpenConnection(s.db)
 	if err != nil {
 		return err
@@ -117,6 +125,15 @@ func (s *Store) Migrate(ctx context.Context) error {
 		"CREATE REL TABLE DECIDED(FROM Actor TO Approval)",
 		"CREATE REL TABLE EXECUTED_AS(FROM Approval TO Action)",
 		"CREATE REL TABLE CREATED(FROM Actor TO Actor)",
+		// News feeds: company profiles. Everything below is additive and
+		// idempotent so a graph created by an earlier release is upgraded in
+		// place (IF NOT EXISTS on tables, rel pairs and properties).
+		"CREATE NODE TABLE IF NOT EXISTS Company(id STRING, name STRING, country STRING, sector STRING, PRIMARY KEY (id))",
+		"CREATE REL TABLE IF NOT EXISTS SUBSIDIARY_OF(FROM Company TO Company)",
+		"ALTER TABLE INVOLVES ADD IF NOT EXISTS FROM Event TO Company",
+		"ALTER TABLE INVOLVES ADD IF NOT EXISTS role STRING",
+		"ALTER TABLE `ON` ADD IF NOT EXISTS FROM Action TO Task",
+		"ALTER TABLE `ON` ADD IF NOT EXISTS FROM Action TO Company",
 	}
 
 	for _, q := range schemaQueries {
@@ -157,6 +174,8 @@ func lit(v any) string {
 }
 
 func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties map[string]any) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	conn, err := lb.OpenConnection(r.db)
 	if err != nil {
 		return err
@@ -202,6 +221,8 @@ func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties
 }
 
 func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	conn, err := lb.OpenConnection(r.db)
 	if err != nil {
 		return err
@@ -216,6 +237,37 @@ func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, t
 	query := fmt.Sprintf("MATCH (a:%s {id: '%s'}), (b:%s {id: '%s'}) MERGE (a)-[:`%s`]->(b)", fromLabel, cypherString(fromID), toLabel, cypherString(toID), relType)
 	err = run(conn, query)
 	if err != nil {
+		return fmt.Errorf("failed to create relationship %s:%s -> %s:%s [%s]: %w", fromLabel, fromID, toLabel, toID, relType, err)
+	}
+	return nil
+}
+
+func (r *graphRepo) CreateRelationshipWithProps(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string, props map[string]any) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	for _, ident := range []string{fromLabel, toLabel, relType} {
+		if !identRe.MatchString(ident) {
+			return fmt.Errorf("invalid label or relationship type %q", ident)
+		}
+	}
+	sets := make([]string, 0, len(props))
+	for k, v := range props {
+		if !identRe.MatchString(k) {
+			return fmt.Errorf("invalid property name %q", k)
+		}
+		sets = append(sets, fmt.Sprintf("r.%s = '%s'", k, cypherString(fmt.Sprint(v))))
+	}
+	sort.Strings(sets)
+	conn, err := lb.OpenConnection(r.db)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	query := fmt.Sprintf("MATCH (a:%s {id: '%s'}), (b:%s {id: '%s'}) MERGE (a)-[r:`%s`]->(b)", fromLabel, cypherString(fromID), toLabel, cypherString(toID), relType)
+	if len(sets) > 0 {
+		query += " SET " + strings.Join(sets, ", ")
+	}
+	if err := run(conn, query); err != nil {
 		return fmt.Errorf("failed to create relationship %s:%s -> %s:%s [%s]: %w", fromLabel, fromID, toLabel, toID, relType, err)
 	}
 	return nil
@@ -247,6 +299,7 @@ func (r *graphRepo) FetchGraph(ctx context.Context) (*domain.GraphData, error) {
 		{"Zettel", "title"},
 		{"Event", "title"},
 		{"Task", "title"},
+		{"Company", "name"},
 	}
 
 	for _, t := range tables {

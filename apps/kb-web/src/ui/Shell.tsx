@@ -13,6 +13,8 @@ const ICONS: Record<string, string> = {
   projects: "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z",
   people:
     "M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13Zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 1.9 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5Z",
+  companies:
+    "M3 21V5l8-3v5l10 3v11H3Zm2-2h4V5L5 6.5V19Zm6 0h8v-7.5l-8-2.4V19Zm-4-2H6v-2h1v2Zm0-4H6v-2h1v2Zm0-4H6V7h1v2Zm7 8h-1v-2h1v2Zm0-4h-1v-2h1v2Zm3 4h-1v-2h1v2Zm0-4h-1v-2h1v2Z",
   approvals:
     "M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm-1 14-4-4 1.4-1.4L11 13.2l5.6-5.6L18 9l-7 7Z",
   activity: "M13 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3Zm-1 5v5l4 2 .8-1.4-3.3-1.6V8H12Z",
@@ -23,6 +25,7 @@ const TABS = [
   { key: "tasks", label: "Tasks", path: "/tasks" },
   { key: "projects", label: "Projects", path: "/projects" },
   { key: "people", label: "People", path: "/people" },
+  { key: "companies", label: "Companies", path: "/companies" },
   { key: "approvals", label: "Approvals", path: "/approvals" },
   { key: "activity", label: "Activity", path: "/activity" },
 ] as const;

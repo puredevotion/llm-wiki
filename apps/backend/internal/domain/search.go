@@ -11,10 +11,12 @@ const (
 	SearchKindTopic  = "topic"
 	SearchKindSource = "source"
 	SearchKindEvent  = "event"
+	// SearchKindCompany matches company profiles (name, aliases, description).
+	SearchKindCompany = "company"
 )
 
 // SearchKinds lists every kind the keyword index can return, in tie-break order.
-var SearchKinds = []string{SearchKindZettel, SearchKindTopic, SearchKindSource, SearchKindEvent}
+var SearchKinds = []string{SearchKindZettel, SearchKindTopic, SearchKindSource, SearchKindEvent, SearchKindCompany}
 
 // Search modes reported on a response.
 const (

@@ -7,6 +7,9 @@ import {
   activitySchema,
   actorSchema,
   approvalSchema,
+  companyProfileSchema,
+  companySchema,
+  eventSchema,
   list,
   overviewSchema,
   projectSchema,
@@ -16,6 +19,8 @@ import {
   type Actor,
   type Approval,
   type ApprovalStatus,
+  type Company,
+  type CompanyProfile,
   type Decision,
   type Overview,
   type Project,
@@ -23,6 +28,7 @@ import {
   type Task,
   type TaskStatus,
   type Team,
+  type TimelineEvent,
 } from "./schemas";
 
 export class ApiError extends Error {
@@ -56,6 +62,11 @@ export interface ActivityQuery {
   actor?: string;
   from?: string;
   to?: string;
+  limit?: number;
+}
+
+export interface CompanyQuery {
+  q?: string;
   limit?: number;
 }
 
@@ -151,6 +162,17 @@ export function createApi(options: ApiOptions) {
       request("POST", "/projects", projectSchema, input),
     updateProject: (id: string, patch: Partial<NewProject>): Promise<Project> =>
       request("PATCH", `/projects/${encodeURIComponent(id)}`, projectSchema, patch),
+    /** Events linked to a project (a feed project's news items), newest first. */
+    projectEvents: (id: string, q: { limit?: number } = {}): Promise<TimelineEvent[]> =>
+      request(
+        "GET",
+        `/projects/${encodeURIComponent(id)}/events${query({ ...q })}`,
+        list(eventSchema),
+      ),
+    companies: (q: CompanyQuery = {}): Promise<Company[]> =>
+      request("GET", `/companies${query({ ...q })}`, list(companySchema)),
+    company: (id: string): Promise<CompanyProfile> =>
+      request("GET", `/companies/${encodeURIComponent(id)}`, companyProfileSchema),
     actors: (): Promise<Actor[]> => request("GET", "/actors", list(actorSchema)),
     teams: (): Promise<Team[]> => request("GET", "/teams", list(teamSchema)),
     approvals: (status?: ApprovalStatus): Promise<Approval[]> =>

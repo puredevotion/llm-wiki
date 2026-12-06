@@ -34,6 +34,9 @@ type Server struct {
 	taskSvc     *services.TaskService
 	overviewSvc *services.OverviewService
 
+	companySvc *services.CompanyService
+	feedSvc    *services.FeedImportService
+
 	// webFS is the built web UI; nil means the bundle embedded in the binary.
 	webFS fs.FS
 }
@@ -105,10 +108,10 @@ func (s *Server) getSearch(w http.ResponseWriter, r *http.Request) {
 		for _, kind := range strings.Split(k, ",") {
 			kind = strings.TrimSpace(kind)
 			switch kind {
-			case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent:
+			case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent, domain.SearchKindCompany:
 				kinds = append(kinds, kind)
 			default:
-				http.Error(w, "unknown kind: use zettel, topic, source or event", http.StatusBadRequest)
+				http.Error(w, "unknown kind: use zettel, topic, source, event or company", http.StatusBadRequest)
 				return
 			}
 		}
@@ -318,6 +321,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc, s.mcpOptions()...))
 	s.registerAgentRoutes(mux)
 	s.registerTaskRoutes(mux)
+	s.registerFeedRoutes(mux)
 
 	// Every application route is behind the capability guard and audited;
 	// only the web UI (static files), /healthz and /mcp's own auth are open.

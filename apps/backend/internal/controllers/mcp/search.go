@@ -14,7 +14,7 @@ import (
 type SearchInput struct {
 	Query string   `json:"query" jsonschema:"short keyword query, 1-6 distinctive words (not a full sentence); search again with synonyms or related terms when results are thin"`
 	Limit int      `json:"limit,omitempty" jsonschema:"maximum results, 1-50, defaults to 10"`
-	Kinds []string `json:"kinds,omitempty" jsonschema:"restrict hits to these kinds: zettel, topic, source, event; omit for all"`
+	Kinds []string `json:"kinds,omitempty" jsonschema:"restrict hits to these kinds: zettel, topic, source, event, company; omit for all"`
 }
 
 type SearchResult struct {
@@ -47,15 +47,15 @@ func normalizeSearchInput(input SearchInput) (SearchInput, error) {
 	}
 	for _, k := range input.Kinds {
 		switch k {
-		case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent:
+		case domain.SearchKindZettel, domain.SearchKindTopic, domain.SearchKindSource, domain.SearchKindEvent, domain.SearchKindCompany:
 		default:
-			return input, fmt.Errorf("unknown kind %q: use zettel, topic, source or event", k)
+			return input, fmt.Errorf("unknown kind %q: use zettel, topic, source, event or company", k)
 		}
 	}
 	return input, nil
 }
 
-const searchToolDescription = `Keyword search over the knowledge base: zettels (notes), topics, sources and events. Matching is word-based with stemming (deploying finds deployed) and prefix matching, not meaning-based: YOU are the semantic layer. Use short queries of 1-6 distinctive words, not full questions. If results are empty or thin, re-query with synonyms, related terms, or other wording (for example "release" then "deploy", "rollout") and merge what you find; run several searches rather than one long one. Results are ordered by score (0-1, higher is better) and each has a kind (zettel, topic, source, event), a title, and a snippet with matches in [brackets]. Judge relevance yourself from the snippets. Filter with kinds, size with limit.`
+const searchToolDescription = `Keyword search over the knowledge base: zettels (notes), topics, sources, events (including imported news) and company profiles. Matching is word-based with stemming (deploying finds deployed) and prefix matching, not meaning-based: YOU are the semantic layer. Use short queries of 1-6 distinctive words, not full questions. If results are empty or thin, re-query with synonyms, related terms, or other wording (for example "release" then "deploy", "rollout") and merge what you find; run several searches rather than one long one. Results are ordered by score (0-1, higher is better) and each has a kind (zettel, topic, source, event, company), a title, and a snippet with matches in [brackets]. Judge relevance yourself from the snippets. Filter with kinds, size with limit.`
 
 func registerSearchTool(server *mcpsdk.Server, logger *slog.Logger, searchSvc *services.SearchService) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{

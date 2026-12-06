@@ -31,7 +31,7 @@ describe("api client against the mock backend", () => {
       waiting: 1,
       someday: 2,
       done: 1,
-      projects: 3,
+      projects: 4,
       people: 3,
     });
     expect(o.overdue_tasks).toBe(1);
@@ -77,7 +77,7 @@ describe("api client against the mock backend", () => {
     const p = await api.createProject({ name: "Fresh" });
     expect(p.status).toBe("active");
     expect((await api.updateProject(p.id, { status: "paused" })).status).toBe("paused");
-    expect((await api.projects()).length).toBe(4);
+    expect((await api.projects()).length).toBe(5);
     await expect(api.createProject({ name: " " })).rejects.toMatchObject({ status: 400 });
   });
 

@@ -27,7 +27,7 @@ type TimelineInput struct {
 // EventInput is the MCP-facing shape of a timeline event.
 type EventInput struct {
 	ID         string         `json:"id,omitempty" jsonschema:"optional; generated when omitted"`
-	Kind       string         `json:"kind" jsonschema:"one of meeting, milestone, task, decision, log"`
+	Kind       string         `json:"kind" jsonschema:"one of meeting, milestone, task, decision, log, news"`
 	Title      string         `json:"title" jsonschema:"short title"`
 	Body       string         `json:"body,omitempty" jsonschema:"optional longer description"`
 	OccurredAt string         `json:"occurred_at,omitempty" jsonschema:"RFC3339 time for a point-in-time event"`
@@ -35,11 +35,6 @@ type EventInput struct {
 	EndsAt     string         `json:"ends_at,omitempty" jsonschema:"RFC3339 end for an interval event"`
 	CreatedBy  string         `json:"created_by,omitempty" jsonschema:"optional actor ID that recorded the event"`
 	Metadata   map[string]any `json:"metadata,omitempty" jsonschema:"optional free-form attributes"`
-}
-
-var validEventKinds = map[domain.EventKind]bool{
-	domain.EventMeeting: true, domain.EventMilestone: true, domain.EventTask: true,
-	domain.EventDecision: true, domain.EventLog: true,
 }
 
 func parseOptionalTime(field, v string) (*time.Time, error) {
@@ -55,8 +50,8 @@ func parseOptionalTime(field, v string) (*time.Time, error) {
 
 func (e *EventInput) toDomain() (*domain.Event, error) {
 	kind := domain.EventKind(e.Kind)
-	if !validEventKinds[kind] {
-		return nil, fmt.Errorf("event.kind must be one of meeting, milestone, task, decision, log")
+	if !kind.Valid() {
+		return nil, fmt.Errorf("event.kind must be one of meeting, milestone, task, decision, log, news")
 	}
 	if e.Title == "" {
 		return nil, fmt.Errorf("event.title is required")
@@ -86,7 +81,7 @@ func registerTimelineTools(server *mcpsdk.Server, logger *slog.Logger, timeSvc *
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_timeline",
 		Annotations: toolAnnotations("Manage timeline events", false),
-		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs). Actions: record_event (needs event), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type).",
+		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs, news). Actions: record_event (needs event), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type).",
 	}, timelineToolHandler(logger, timeSvc, agentToken))
 }
 

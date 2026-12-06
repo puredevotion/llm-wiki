@@ -8,6 +8,7 @@ import { projectStatusSchema, type ProjectStatus } from "../lib/schemas";
 import { STATUS_LABEL, groupByStatus } from "../lib/tasks";
 import { useQuery } from "../lib/useQuery";
 import { ActivityList } from "./Activity";
+import { EventList } from "./Companies";
 import {
   Chip,
   Empty,
@@ -95,6 +96,7 @@ export function ProjectDetailScreen({ id }: { id: string }): React.JSX.Element {
   const project = useQuery(() => api.project(id), [api, id]);
   const tasks = useQuery(() => api.tasks({ project_id: id }), [api, id]);
   const activity = useQuery(() => api.activity({ entity: id, limit: 20 }), [api, id]);
+  const news = useQuery(() => api.projectEvents(id, { limit: 50 }), [api, id]);
   const [error, setError] = useState<string | undefined>(undefined);
 
   if (project.error)
@@ -161,6 +163,14 @@ export function ProjectDetailScreen({ id }: { id: string }): React.JSX.Element {
           {p.description ? <Text color="text">{p.description}</Text> : <Muted>No notes yet.</Muted>}
         </YStack>
       </section>
+      {(news.data ?? []).length > 0 ? (
+        <section aria-label="News">
+          <YStack gap="3">
+            <H2>News</H2>
+            <EventList events={news.data ?? []} label="News items" />
+          </YStack>
+        </section>
+      ) : null}
       <section aria-label="Project tasks">
         <YStack gap="3">
           <XStack justifyContent="space-between" alignItems="center">

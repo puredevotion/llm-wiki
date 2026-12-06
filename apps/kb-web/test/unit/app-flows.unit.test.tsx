@@ -133,7 +133,7 @@ describe("overview", () => {
     );
     expect(screen.getByRole("link", { name: "Due today: 1" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Inbox to process: 2" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Projects: 3" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Projects: 4" })).toBeInTheDocument();
     expect(await screen.findByText("Completed 'Set up the install prompt'")).toBeInTheDocument();
   });
 
@@ -321,7 +321,7 @@ describe("projects", () => {
     await user().type(screen.getByLabelText("New project"), "Taxes");
     await user().click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByRole("link", { name: /Taxes/ })).toBeInTheDocument();
-    expect(view.backend.fixtures().projects).toHaveLength(4);
+    expect(view.backend.fixtures().projects).toHaveLength(5);
   });
 
   it("shows the project detail with tasks, people, notes and timeline, and changes its status", async () => {

@@ -25,7 +25,7 @@ func (r *projectRepo) Save(ctx context.Context, p *domain.Project) error {
 	if err != nil || p.Metadata == nil {
 		meta = []byte("{}")
 	}
-	_, err = r.db.ExecContext(ctx,
+	_, err = r.q(ctx).ExecContext(ctx,
 		"INSERT INTO projects ("+projectCols+") VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, status=excluded.status, description=excluded.description, metadata_json=excluded.metadata_json, updated_at=excluded.updated_at",
 		p.ID, p.Name, string(p.Status), p.Description, string(meta), fmtTS(p.CreatedAt), fmtTS(p.UpdatedAt))
 	return err
@@ -45,7 +45,7 @@ func scanProject(sc interface{ Scan(...any) error }) (*domain.Project, error) {
 }
 
 func (r *projectRepo) FindByID(ctx context.Context, id string) (*domain.Project, error) {
-	p, err := scanProject(r.db.QueryRowContext(ctx, "SELECT "+projectCols+" FROM projects WHERE id = ?", id))
+	p, err := scanProject(r.q(ctx).QueryRowContext(ctx, "SELECT "+projectCols+" FROM projects WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

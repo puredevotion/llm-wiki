@@ -21,11 +21,18 @@ type Store struct {
 	txMu      sync.Mutex
 	projects  map[string]*domain.Project
 	tasks     map[string]*domain.Task
+
+	companies    map[string]*domain.Company
+	timeline     map[string]*domain.Event
+	companyLinks map[linkKey]domain.EventLink
+	projectLinks map[linkKey]domain.EventLink
 }
 
 func NewStore() *Store {
 	return &Store{agents: map[string]*domain.Agent{}, approvals: map[string]*domain.Approval{},
-		projects: map[string]*domain.Project{}, tasks: map[string]*domain.Task{}}
+		projects: map[string]*domain.Project{}, tasks: map[string]*domain.Task{},
+		companies: map[string]*domain.Company{}, timeline: map[string]*domain.Event{},
+		companyLinks: map[linkKey]domain.EventLink{}, projectLinks: map[linkKey]domain.EventLink{}}
 }
 
 type Agents struct{ *Store }
