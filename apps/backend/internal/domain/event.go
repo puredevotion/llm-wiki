@@ -45,11 +45,15 @@ func (e *DomainEvent) PayloadString(key string) string {
 
 // PayloadStrings reads one top-level string-array field of the payload.
 func (e *DomainEvent) PayloadStrings(key string) []string {
-	var m map[string][]string
+	var m map[string]json.RawMessage
 	if json.Unmarshal(e.Payload, &m) != nil {
 		return nil
 	}
-	return m[key]
+	var out []string
+	if json.Unmarshal(m[key], &out) != nil {
+		return nil
+	}
+	return out
 }
 
 // Summary is a one-line human readable description of the event.

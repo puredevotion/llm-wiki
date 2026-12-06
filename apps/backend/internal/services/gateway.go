@@ -366,13 +366,24 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 	return g.approvals.FindByID(ctx, id)
 }
 
+// emitsToolCalled reports whether an audit row also becomes an
+// agent.tool_called event. "attempt" rows are the fail-closed preflight of a
+// call that gets its own result row, and successful reads (for example the
+// web UI polling) would flood the activity feed and timeline; both stay in
+// the audit log only. Denied and failed reads are still events.
+func emitsToolCalled(e *domain.AuditEntry) bool {
+	if e.ResultStatus == "attempt" {
+		return false
+	}
+	return !(strings.HasSuffix(e.Capability, ":read") && e.ResultStatus == "ok")
+}
+
 // Record appends an audit row, filling id and timestamp, and (with events
-// enabled) the agent.tool_called event in the same transaction. "attempt"
-// rows are the fail-closed preflight of a call that gets its own result row,
-// so they are audited but do not emit an event.
+// enabled) the agent.tool_called event in the same transaction; see
+// emitsToolCalled for which rows emit.
 func (g *GatewayService) Record(ctx context.Context, e *domain.AuditEntry) error {
 	var ev *domain.DomainEvent
-	if e.AgentID != "" && e.ResultStatus != "attempt" {
+	if e.AgentID != "" && emitsToolCalled(e) {
 		ev = &domain.DomainEvent{
 			Type: domain.EventAgentToolCalled, ActorID: e.AgentID, SubjectID: e.Tool, SubjectKind: "tool",
 			Payload: mustJSON(map[string]any{

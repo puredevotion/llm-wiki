@@ -28,7 +28,17 @@ func newExecutor(factory func(*http.Request) *mcpsdk.Server, serverToken string)
 		}
 
 		ct, st := mcpsdk.NewInMemoryTransports()
-		ss, err := factory(nil).Connect(ctx, st, nil)
+		// The call context does not cross the in-memory transport: inject it
+		// so services attribute the approved call to its requester.
+		srv := factory(nil)
+		if info, ok := services.CallFrom(ctx); ok {
+			srv.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+				return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+					return next(services.WithCall(ctx, info), method, req)
+				}
+			})
+		}
+		ss, err := srv.Connect(ctx, st, nil)
 		if err != nil {
 			return "error"
 		}

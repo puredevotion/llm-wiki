@@ -31,6 +31,7 @@ var guardedRoutes = []guardedRoute{
 	{"GET", "/api/v1/zettels/z1", "", "kb.search:read"},
 	{"GET", "/api/v1/timeline", "", "kb.timeline:read"},
 	{"GET", "/api/v1/events/e1", "", "kb.timeline:read"},
+	{"GET", "/api/v1/activity", "", "kb.activity:read"},
 	{"GET", "/api/v1/actors", "", "kb.identity:read"},
 	{"GET", "/api/v1/teams", "", "kb.identity:read"},
 	{"GET", "/api/v1/organizations", "", "kb.identity:read"},

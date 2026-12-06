@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -33,24 +34,30 @@ func eventsOf(t *testing.T, st *memory.Store, typ string) []*domain.DomainEvent 
 	return out
 }
 
-func TestRecordEmitsToolCalledExceptAttempts(t *testing.T) {
+func TestRecordEmitsToolCalledExceptAttemptsAndOkReads(t *testing.T) {
 	g, st, _ := newEventGateway(t)
 	ctx := context.Background()
-	for _, result := range []string{"attempt", "ok", "denied"} {
-		if err := g.Record(ctx, &domain.AuditEntry{AgentID: "req", Tool: "kb.search", Capability: "kb.search:read", Decision: "allow", ResultStatus: result, RequestID: "r-" + result, ArgsHash: "h"}); err != nil {
+	rows := []struct{ capability, result string }{
+		{"kb.ingest:write", "attempt"},
+		{"kb.ingest:write", "ok"},
+		{"kb.search:read", "ok"},
+		{"kb.search:read", "denied"},
+	}
+	for i, r := range rows {
+		if err := g.Record(ctx, &domain.AuditEntry{AgentID: "req", Tool: "kb.x", Capability: r.capability, Decision: "allow", ResultStatus: r.result, RequestID: fmt.Sprintf("r%d", i), ArgsHash: "h"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	evs := eventsOf(t, st, domain.EventAgentToolCalled)
-	if len(evs) != 2 {
-		t.Fatalf("attempt rows must not emit events: %+v", evs)
+	if len(evs) != 2 || evs[0].RequestID != "r1" || evs[1].RequestID != "r3" {
+		t.Fatalf("only the write result and the denied read emit: %+v", evs)
 	}
 	e := evs[0]
-	if e.ActorID != "req" || e.RequestID != "r-ok" || e.PayloadString("tool") != "kb.search" || e.PayloadString("result") != "ok" || e.PayloadString("capability") != "kb.search:read" || e.ID == "" || e.OccurredAt.IsZero() {
+	if e.ActorID != "req" || e.PayloadString("tool") != "kb.x" || e.PayloadString("result") != "ok" || e.PayloadString("capability") != "kb.ingest:write" || e.ID == "" || e.OccurredAt.IsZero() {
 		t.Fatalf("bad event: %+v", e)
 	}
-	if rows, _ := g.ListAudit(ctx, "", 10); len(rows) != 3 {
-		t.Fatalf("all three audit rows are kept: %d", len(rows))
+	if all, _ := g.ListAudit(ctx, "", 10); len(all) != 4 {
+		t.Fatalf("all audit rows are kept: %d", len(all))
 	}
 }
 

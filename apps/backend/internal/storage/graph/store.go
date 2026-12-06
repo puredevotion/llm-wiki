@@ -105,7 +105,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 
 	for _, q := range schemaQueries {
-		_, err := conn.Query(q)
+		err := run(conn, q)
 		if err != nil {
 			// Ignore if table already exists
 			if !strings.Contains(err.Error(), "already exists") {
@@ -121,6 +121,18 @@ func (s *Store) Graph() repositories.GraphRepository {
 }
 
 type graphRepo struct{ *Store }
+
+// run executes a statement whose result is not read and releases the result
+// immediately. Leaving it to the finalizer can destroy it after the database
+// is closed, which crashes the process.
+func run(conn *lb.Connection, query string) error {
+	res, err := conn.Query(query)
+	if err != nil {
+		return err
+	}
+	res.Close()
+	return nil
+}
 
 // lit escapes v for use inside a single-quoted Cypher string literal.
 func lit(v any) string {
@@ -143,7 +155,7 @@ func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties
 	}
 	query := fmt.Sprintf("CREATE (:%s {%s})", label, strings.Join(props, ", "))
 
-	_, err = conn.Query(query)
+	err = run(conn, query)
 	if err != nil {
 		errLower := strings.ToLower(err.Error())
 		// Check for missing property error as well to improve coverage
@@ -158,7 +170,7 @@ func (r *graphRepo) UpsertNode(ctx context.Context, id, label string, properties
 			}
 			if len(updateProps) > 0 {
 				updateQuery := fmt.Sprintf("MATCH (n:%s {id: '%s'}) SET %s", label, lit(id), strings.Join(updateProps, ", "))
-				_, err = conn.Query(updateQuery)
+				err = run(conn, updateQuery)
 				return err
 			}
 			return nil
@@ -177,7 +189,7 @@ func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, t
 
 	// MERGE keeps re-projecting the same fact from duplicating the edge.
 	query := fmt.Sprintf("MATCH (a:%s {id: '%s'}), (b:%s {id: '%s'}) MERGE (a)-[:`%s`]->(b)", fromLabel, lit(fromID), toLabel, lit(toID), relType)
-	_, err = conn.Query(query)
+	err = run(conn, query)
 	if err != nil {
 		return fmt.Errorf("failed to create relationship %s:%s -> %s:%s [%s]: %w", fromLabel, fromID, toLabel, toID, relType, err)
 	}

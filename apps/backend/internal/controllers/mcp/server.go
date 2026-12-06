@@ -17,7 +17,7 @@ func NewHandler(cfg config.Config, logger *slog.Logger, ingestion *services.Inge
 	}
 	// Approved calls run through an internal, ungated server instance.
 	o.gate.Gateway.SetAgentLookup(o.gate.Agents.Lookup)
-	o.gate.Gateway.SetExecutor(newExecutor(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc), cfg.AgentToken))
+	o.gate.Gateway.SetExecutor(newExecutor(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc, WithActivity(o.activity)), cfg.AgentToken))
 	return requireAgent(o.gate.Agents, logger, handler)
 }
 
@@ -28,6 +28,7 @@ func mcpServerFactory(cfg config.Config, logger *slog.Logger, ingestion *service
 		registerIngestTool(server, logger, ingestion, cfg.AgentToken)
 		registerIdentityTools(server, logger, idSvc, cfg.AgentToken)
 		registerTimelineTools(server, logger, timeSvc, cfg.AgentToken)
+		registerActivityTool(server, logger, applyOptions(opts).activity)
 		installGate(server, logger, applyOptions(opts))
 		return server
 	}
