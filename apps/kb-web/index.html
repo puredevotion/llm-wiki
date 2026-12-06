@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Knowledge Base</title>
+    <meta
+      name="description"
+      content="Tasks, projects, people and agent approvals for the personal knowledge base."
+    />
+    <meta name="theme-color" content="#070b14" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="KB" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <!--
+      Pre-paint the canvas so the first frame is never a flash of the wrong palette: the stored
+      theme (lib/themePref.ts's key) is stamped on <html> before the stylesheet loads. The colours
+      duplicate palette.ts's bg (a test keeps them equal).
+    -->
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #070b14;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        background: #f3f6fc;
+      }
+    </style>
+    <script>
+      try {
+        var stored = localStorage.getItem("kb.theme");
+        var dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          stored === "light" ? "light" : stored === "system" && !dark ? "light" : "dark";
+      } catch (e) {
+        /* storage blocked: the dark default stands */
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>The knowledge base UI needs JavaScript.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

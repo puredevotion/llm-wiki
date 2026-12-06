@@ -1,0 +1,25 @@
+{
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "plugins": ["typescript", "promise", "unicorn", "vitest"],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unused-vars": "error",
+    "typescript/no-non-null-assertion": "error",
+    "eslint/eqeqeq": "error",
+    "promise/always-return": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "eslint/no-console": ["error", { "allow": ["error", "warn"] }],
+    "eslint/no-eval": "error",
+    "eslint/no-await-in-loop": "off",
+    "unicorn/no-null": "off",
+    "unicorn/prefer-node-protocol": "error"
+  },
+  "env": { "builtin": true },
+  "ignorePatterns": ["node_modules", "dist", "coverage", "test-results", ".tamagui", "**/*.d.ts"],
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "test/**"],
+      "rules": { "typescript/no-non-null-assertion": "off" }
+    }
+  ]
+}

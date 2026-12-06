@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+.tamagui
+.env.local
+# The repository-wide *.html ignore (Go coverage reports) must not swallow the app entry page.
+!index.html

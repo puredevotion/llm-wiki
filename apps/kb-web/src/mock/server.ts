@@ -1,0 +1,336 @@
+// An in-memory implementation of the shared REST contract, so every screen works without the Go
+// backend. It mirrors the backend's rules where the UI depends on them: bearer auth (401), tasks and
+// projects CRUD, move, a computed overview, approvals decided by human principals only (403 for a
+// machine token), and an activity feed that records the mock's own writes.
+//
+// Token convention (mock only): a token starting with "agent-" is a machine principal; any other
+// non-empty token is human.
+import { TASK_STATUSES, type ActivityEntry, type Approval, type Task } from "../lib/schemas";
+import { dueBucket } from "../lib/tasks";
+import { seedFixtures, type Fixtures } from "./fixtures";
+
+export interface MockRequest {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: unknown;
+  token: string | undefined;
+}
+
+export interface MockResponse {
+  status: number;
+  body: unknown;
+}
+
+const json = (body: unknown, status = 200): MockResponse => ({ status, body });
+const fail = (status: number, message: string): MockResponse => ({ status, body: message });
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+
+const TASK_PATCH_KEYS = [
+  "title",
+  "notes",
+  "status",
+  "project_id",
+  "assignee_actor_id",
+  "waiting_on_actor_id",
+  "context",
+  "due_at",
+  "scheduled_at",
+  "position",
+] as const;
+
+export interface MockBackend {
+  handle: (request: MockRequest) => MockResponse;
+  fixtures: () => Fixtures;
+}
+
+export function createMockBackend(
+  options: { now?: () => Date; seed?: Fixtures } = {},
+): MockBackend {
+  const clock = options.now ?? (() => new Date());
+  let data: Fixtures = options.seed ?? seedFixtures(clock());
+  let nextId = 100;
+  const newId = (prefix: string): string => `${prefix}-${String((nextId += 1))}`;
+
+  const record = (type: string, kind: string, subjectId: string, summary: string): void => {
+    const entry: ActivityEntry = {
+      id: newId("ev"),
+      type,
+      actor_id: "actor-ui",
+      actor_name: "You",
+      subject_kind: kind,
+      subject_id: subjectId,
+      occurred_at: clock().toISOString(),
+      request_id: newId("req"),
+      summary,
+      related: [],
+    };
+    data = { ...data, activity: [entry, ...data.activity] };
+  };
+
+  const replaceTask = (task: Task): void => {
+    data = { ...data, tasks: data.tasks.map((t) => (t.id === task.id ? task : t)) };
+  };
+
+  function overview(): unknown {
+    const now = clock();
+    const counts = Object.fromEntries(
+      TASK_STATUSES.map((s) => [s, data.tasks.filter((t) => t.status === s).length]),
+    );
+    const open = data.tasks.filter((t) => t.status !== "done");
+    return {
+      counts: { ...counts, projects: data.projects.length, people: data.actors.length },
+      pending_approvals: data.approvals.filter((a) => a.status === "pending").length,
+      overdue_tasks: open.filter((t) => dueBucket(t.due_at, now) === "overdue").length,
+      due_today: open.filter((t) => dueBucket(t.due_at, now) === "today").length,
+      inbox_count: counts["inbox"] ?? 0,
+    };
+  }
+
+  function listTasks(q: URLSearchParams): MockResponse {
+    const status = q.get("status");
+    const project = q.get("project_id");
+    const assignee = q.get("assignee");
+    const before = q.get("due_before");
+    return json(
+      data.tasks.filter(
+        (t) =>
+          (!status || t.status === status) &&
+          (!project || t.project_id === project) &&
+          (!assignee || t.assignee_actor_id === assignee) &&
+          (!before || (t.due_at !== undefined && t.due_at < before)),
+      ),
+    );
+  }
+
+  function createTask(body: unknown): MockResponse {
+    if (!isRecord(body) || !str(body["title"])?.trim()) return fail(400, "title is required");
+    const now = clock().toISOString();
+    const status = TASK_STATUSES.find((s) => s === body["status"]) ?? "inbox";
+    const position =
+      Math.max(0, ...data.tasks.filter((t) => t.status === status).map((t) => t.position)) + 10;
+    const task: Task = {
+      id: newId("task"),
+      title: str(body["title"]) ?? "",
+      notes: str(body["notes"]) ?? "",
+      status,
+      position,
+      created_at: now,
+      updated_at: now,
+      ...(str(body["project_id"]) ? { project_id: str(body["project_id"]) } : {}),
+      ...(str(body["assignee_actor_id"])
+        ? { assignee_actor_id: str(body["assignee_actor_id"]) }
+        : {}),
+      ...(str(body["context"]) ? { context: str(body["context"]) } : {}),
+      ...(str(body["due_at"]) ? { due_at: str(body["due_at"]) } : {}),
+    };
+    data = { ...data, tasks: [...data.tasks, task] };
+    record("task.created", "task", task.id, `Created '${task.title}'`);
+    return json(task, 201);
+  }
+
+  function patchTask(id: string, body: unknown): MockResponse {
+    const task = data.tasks.find((t) => t.id === id);
+    if (!task) return fail(404, "task not found");
+    if (!isRecord(body)) return fail(400, "invalid body");
+    const merged: Record<string, unknown> = { ...task };
+    for (const key of TASK_PATCH_KEYS) {
+      if (key in body) {
+        if (body[key] === null) Reflect.deleteProperty(merged, key);
+        else merged[key] = body[key];
+      }
+    }
+    const next = { ...merged, updated_at: clock().toISOString() } as unknown as Task;
+    replaceTask(next);
+    record("task.updated", "task", id, `Updated '${next.title}'`);
+    return json(next);
+  }
+
+  function moveTask(id: string, body: unknown): MockResponse {
+    const task = data.tasks.find((t) => t.id === id);
+    if (!task) return fail(404, "task not found");
+    const status = isRecord(body) ? TASK_STATUSES.find((s) => s === body["status"]) : undefined;
+    const position = isRecord(body) ? body["position"] : undefined;
+    if (!status || typeof position !== "number")
+      return fail(400, "status and position are required");
+    const now = clock().toISOString();
+    const { completed_at: _drop, ...rest } = task;
+    const next: Task = {
+      ...rest,
+      status,
+      position,
+      updated_at: now,
+      ...(status === "done" ? { completed_at: now } : {}),
+    };
+    replaceTask(next);
+    record("task.moved", "task", id, `Moved '${next.title}' to ${status}`);
+    return json(next);
+  }
+
+  function decide(id: string, body: unknown, human: boolean): MockResponse {
+    if (!human) return fail(403, "forbidden: human principal required");
+    const approval = data.approvals.find((a) => a.id === id);
+    if (!approval) return fail(404, "approval not found");
+    if (approval.status !== "pending") return fail(409, "approval is not pending");
+    const decision = isRecord(body) ? body["decision"] : undefined;
+    if (decision !== "approve" && decision !== "deny")
+      return fail(400, 'decision must be "approve" or "deny"');
+    const decided: Approval = {
+      ...approval,
+      status: decision === "approve" ? "approved" : "denied",
+      decided_by: "actor-ui",
+      decided_at: clock().toISOString(),
+    };
+    data = { ...data, approvals: data.approvals.map((a) => (a.id === id ? decided : a)) };
+    record(
+      `approval.${decided.status}`,
+      "approval",
+      id,
+      `${decision === "approve" ? "Approved" : "Denied"} ${approval.tool}`,
+    );
+    return json(decided);
+  }
+
+  function handle(req: MockRequest): MockResponse {
+    if (!req.token) return fail(401, "unauthorized");
+    const human = !req.token.startsWith("agent-");
+    const parts = req.path
+      .replace(/^\/api\/v1\//, "")
+      .split("/")
+      .filter(Boolean);
+    const [resource, id, action] = parts;
+    const m = req.method.toUpperCase();
+
+    switch (resource) {
+      case "overview":
+        return m === "GET" ? json(overview()) : fail(405, "method not allowed");
+      case "tasks":
+        if (id === undefined) {
+          if (m === "GET") return listTasks(req.query);
+          return m === "POST" ? createTask(req.body) : fail(405, "method not allowed");
+        }
+        if (action === "move" && m === "POST") return moveTask(id, req.body);
+        if (m === "PATCH") return patchTask(id, req.body);
+        {
+          const task = data.tasks.find((t) => t.id === id);
+          return m === "GET"
+            ? task
+              ? json(task)
+              : fail(404, "task not found")
+            : fail(405, "method not allowed");
+        }
+      case "projects":
+        if (id === undefined) {
+          if (m === "GET") return json(data.projects);
+          if (m === "POST" && isRecord(req.body) && str(req.body["name"])?.trim()) {
+            const now = clock().toISOString();
+            const project = {
+              id: newId("proj"),
+              name: str(req.body["name"]) ?? "",
+              status: "active" as const,
+              description: str(req.body["description"]) ?? "",
+              metadata: {},
+              created_at: now,
+              updated_at: now,
+            };
+            data = { ...data, projects: [...data.projects, project] };
+            record("project.created", "project", project.id, `Created project '${project.name}'`);
+            return json(project, 201);
+          }
+          return fail(
+            m === "POST" ? 400 : 405,
+            m === "POST" ? "name is required" : "method not allowed",
+          );
+        }
+        {
+          const project = data.projects.find((p) => p.id === id);
+          if (!project) return fail(404, "project not found");
+          if (m === "PATCH" && isRecord(req.body)) {
+            const next = {
+              ...project,
+              ...req.body,
+              updated_at: clock().toISOString(),
+            } as typeof project;
+            data = { ...data, projects: data.projects.map((p) => (p.id === id ? next : p)) };
+            record("project.updated", "project", id, `Updated project '${next.name}'`);
+            return json(next);
+          }
+          return m === "GET" ? json(project) : fail(405, "method not allowed");
+        }
+      case "actors":
+        // The wire shape of the Go struct, not the UI's normalised one.
+        return json(data.actors.map(({ name, ...rest }) => ({ ...rest, display_name: name })));
+      case "teams":
+        return json(data.teams);
+      case "approvals": {
+        if (id === undefined) {
+          const status = req.query.get("status");
+          return json(data.approvals.filter((a) => !status || a.status === status));
+        }
+        return action === "decision" && m === "POST"
+          ? decide(id, req.body, human)
+          : fail(404, "not found");
+      }
+      case "activity": {
+        const limit = Number(req.query.get("limit")) || 50;
+        const entity = req.query.get("entity");
+        const actor = req.query.get("actor");
+        return json(
+          data.activity
+            .filter(
+              (e) =>
+                (!entity || e.subject_id === entity || e.related.some((r) => r.id === entity)) &&
+                (!actor || e.actor_id === actor),
+            )
+            .slice(0, limit),
+        );
+      }
+      case "agents":
+        return human
+          ? json([{ id: "actor-ui", name: "human-ui", kind: "human", status: "active" }])
+          : fail(403, "forbidden: human principal required");
+      default:
+        return fail(404, "not found");
+    }
+  }
+
+  return { handle, fixtures: () => data };
+}
+
+/** A fetch backed by a mock backend: what the client uses under VITE_API_MOCK=1 and in tests. */
+export function mockFetch(backend: MockBackend, latencyMs = 0): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      "http://mock.local",
+    );
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    const auth = headers.get("Authorization");
+    let body: unknown;
+    if (typeof init?.body === "string") {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = undefined;
+      }
+    }
+    if (latencyMs > 0) await new Promise((r) => setTimeout(r, latencyMs));
+    const result = backend.handle({
+      method: init?.method ?? "GET",
+      path: url.pathname,
+      query: url.searchParams,
+      body,
+      token: auth?.startsWith("Bearer ") ? auth.slice(7) : undefined,
+    });
+    const isText = typeof result.body === "string";
+    return new Response(isText ? String(result.body) : JSON.stringify(result.body), {
+      status: result.status,
+      headers: { "Content-Type": isText ? "text/plain" : "application/json" },
+    });
+  };
+}
