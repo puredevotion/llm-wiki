@@ -225,11 +225,11 @@ func TestTaskToolsEndToEnd(t *testing.T) {
 		t.Fatalf("list: %v", all)
 	}
 	for q, want := range map[string]float64{
-		`{"status":"waiting"}`:           1,
-		`{"project_id":"` + projectID + `"}`: 1,
-		`{"assignee":"alice"}`:           1,
+		`{"status":"waiting"}`:                  1,
+		`{"project_id":"` + projectID + `"}`:    1,
+		`{"assignee":"alice"}`:                  1,
 		`{"due_before":"2026-01-01T00:00:00Z"}`: 0,
-		`{"limit":1}`:                    1,
+		`{"limit":1}`:                           1,
 	} {
 		var args map[string]any
 		_ = json.Unmarshal([]byte(q), &args)

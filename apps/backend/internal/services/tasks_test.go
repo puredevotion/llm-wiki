@@ -484,8 +484,8 @@ var errStore = errors.New("store down")
 
 type failingTasks struct{}
 
-func (failingTasks) Save(context.Context, *domain.Task) error                 { return errStore }
-func (failingTasks) FindByID(context.Context, string) (*domain.Task, error)   { return nil, errStore }
+func (failingTasks) Save(context.Context, *domain.Task) error                    { return errStore }
+func (failingTasks) FindByID(context.Context, string) (*domain.Task, error)      { return nil, errStore }
 func (failingTasks) Count(context.Context, repositories.TaskFilter) (int, error) { return 0, errStore }
 func (failingTasks) List(context.Context, repositories.TaskFilter) ([]*domain.Task, error) {
 	return nil, errStore
@@ -493,8 +493,10 @@ func (failingTasks) List(context.Context, repositories.TaskFilter) ([]*domain.Ta
 
 type failingProjects struct{}
 
-func (failingProjects) Save(context.Context, *domain.Project) error               { return errStore }
-func (failingProjects) FindByID(context.Context, string) (*domain.Project, error) { return nil, errStore }
+func (failingProjects) Save(context.Context, *domain.Project) error { return errStore }
+func (failingProjects) FindByID(context.Context, string) (*domain.Project, error) {
+	return nil, errStore
+}
 func (failingProjects) List(context.Context, domain.ProjectStatus, int) ([]*domain.Project, error) {
 	return nil, errStore
 }

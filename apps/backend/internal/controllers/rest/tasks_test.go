@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"llm-wiki/apps/backend/internal/domain"
 	"llm-wiki/apps/backend/internal/services"
 	"llm-wiki/apps/backend/internal/storage/memory"
@@ -277,6 +278,55 @@ func TestTaskRoutesCapabilities(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("missing audit row %q in %v", want, seen)
 		}
+	}
+}
+
+type bearerRT string
+
+func (b bearerRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// The MCP endpoint serves the task tools whenever tasks are enabled, gated or
+// not, and a call through MCP reaches the same stores as REST.
+func TestMCPEndpointServesTaskTools(t *testing.T) {
+	for _, gated := range []bool{false, true} {
+		base, _, _, _ := setupServer()
+		st := memory.NewStore()
+		token := testToken
+		if gated {
+			base.WithAgents(services.NewAgentService(st.Agents(), "boot"), services.NewGatewayService(st.Approvals(), st.Audit()))
+			token = "boot"
+		}
+		base.WithTasks(services.NewProjectService(st.Projects(), nil), services.NewTaskService(st.Tasks(), nil),
+			services.NewOverviewService(st.Tasks(), st.Projects(), &stubActors{}, nil))
+		srv := httptest.NewServer(base.Handler())
+		cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(),
+			&mcpsdk.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerRT(token)}}, nil)
+		if err != nil {
+			t.Fatalf("gated=%v connect: %v", gated, err)
+		}
+		tools, _ := cs.ListTools(context.Background(), nil)
+		names := map[string]bool{}
+		for _, tool := range tools.Tools {
+			names[tool.Name] = true
+		}
+		for _, want := range []string{"kb.manage_task", "kb.manage_project", "kb.list_tasks"} {
+			if !names[want] {
+				t.Errorf("gated=%v: missing tool %s", gated, want)
+			}
+		}
+		res, err := cs.CallTool(context.Background(), &mcpsdk.CallToolParams{Name: "kb.manage_task", Arguments: map[string]any{"action": "create", "title": "via mcp", "id": "t-mcp"}})
+		if err != nil || res.IsError {
+			t.Fatalf("gated=%v create: %v %+v", gated, err, res)
+		}
+		if tk, _ := st.Tasks().FindByID(context.Background(), "t-mcp"); tk == nil {
+			t.Errorf("gated=%v: task not stored", gated)
+		}
+		cs.Close()
+		srv.Close()
 	}
 }
 

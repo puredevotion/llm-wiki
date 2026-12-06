@@ -97,7 +97,14 @@ func run() error {
 	}
 	agentSvc := services.NewAgentService(sqlStore.Agents(), cfg.AgentToken, services.WithHumanToken(humanToken))
 	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit())
-	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).WithAgents(agentSvc, gatewaySvc)
+	// Projects and tasks (Phase 1.5). The change-event hook defaults to a
+	// no-op; the domain-event outbox plugs in via services.WithChangePublisher.
+	projectSvc := services.NewProjectService(sqlStore.Projects(), graphStore.Graph())
+	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph())
+	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gatewaySvc.CountPending)
+	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
+		WithAgents(agentSvc, gatewaySvc).
+		WithTasks(projectSvc, taskSvc, overviewSvc)
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           server.Handler(),
