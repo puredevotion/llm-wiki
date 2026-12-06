@@ -21,6 +21,25 @@ go run ./cmd/kbase-server
 
 The scaffold pins the official MCP Go SDK in `go.mod`.
 
+## Web UI (embedded)
+
+`internal/webui` embeds `internal/webui/dist` (`go:embed`) and serves the `apps/kb-web` PWA at `/`
+for every path no backend route claims; `/api`, `/mcp`, `/oauth`, `/.well-known` and `/healthz` are
+never answered by it. Only `dist/.gitkeep` is tracked, so `go build`/`go test` need no Node: a binary
+built that way serves the old landing page at `/` and 404s other UI paths.
+
+To ship the UI, fill the embed directory before `go build`:
+
+```bash
+scripts/build-web-embed.sh   # from the repo root: pnpm install --frozen-lockfile, pnpm build, copy dist (minus *.map)
+cd apps/backend && go build -tags sqlite_fts5 ./cmd/kbase-server
+```
+
+`apps/backend/Dockerfile` and the homelab Dagger pipeline do the same in a Node build stage. Headers:
+`no-cache` (with a strong ETag) on the shell, `sw.js` and `manifest.webmanifest`, one-year
+`immutable` on `/assets/*`, and a CSP that allows inline scripts of `index.html` only by hash. See
+[../../docs/architecture/web-static-serving.md](../../docs/architecture/web-static-serving.md).
+
 Code changes must be developed red-green with tests written before implementation. Active backend packages should maintain 90%+ coverage; process-only wiring such as `cmd/kbase-server/main.go` may be excluded from the active package coverage target until it contains testable logic.
 
 ## Package Boundaries

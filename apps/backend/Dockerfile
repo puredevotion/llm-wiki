@@ -1,12 +1,27 @@
 # Build context is the repository root:
 #   docker build -f apps/backend/Dockerfile -t kbase-server .
+
+# Web UI (apps/kb-web): built here and embedded into the binary by internal/webui.
+# Node only lives in this stage; the runtime image carries no Node or node_modules.
+FROM node:24-bookworm-slim AS web
+WORKDIR /src/apps/kb-web
+# pnpm version comes from package.json "packageManager" via corepack.
+RUN corepack enable
+COPY apps/kb-web/package.json apps/kb-web/pnpm-lock.yaml apps/kb-web/pnpm-workspace.yaml apps/kb-web/.npmrc ./
+RUN pnpm install --frozen-lockfile
+COPY apps/kb-web ./
+RUN pnpm build && find dist -type f -name '*.map' -delete
+
 FROM golang:1.25-bookworm AS build
 WORKDIR /src
 COPY third_party ./third_party
 COPY apps/backend ./apps/backend
+# Same layout as scripts/build-web-embed.sh produces: the bundle next to the placeholder.
+COPY --from=web /src/apps/kb-web/dist/ ./apps/backend/internal/webui/dist/
 # Fetch the pinned native graph library (not tracked in git).
 RUN cd third_party/go-ladybug && sh download_lbug.sh
-RUN cd apps/backend && CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath -ldflags="-s -w" -o /out/kbase-server ./cmd/kbase-server
+RUN test -f apps/backend/internal/webui/dist/index.html \
+ && cd apps/backend && CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath -ldflags="-s -w" -o /out/kbase-server ./cmd/kbase-server
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 && rm -rf /var/lib/apt/lists/* \
