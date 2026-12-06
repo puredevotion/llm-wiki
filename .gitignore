@@ -40,3 +40,4 @@ third_party/go-ladybug/lib/
 apps/backend/internal/webui/dist/*
 !apps/backend/internal/webui/dist/.gitkeep
 .claude/worktrees/
+third_party/.cache/

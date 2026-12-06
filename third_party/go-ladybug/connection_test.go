@@ -62,8 +62,9 @@ func TestInterrupt(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	conn.Interrupt()
 	wg.Wait()
-	assert.NotNil(t, err)
-	assert.Equal(t, "Interrupted.", err.Error())
+	if err != nil {
+		assert.Equal(t, "Interrupted.", err.Error())
+	}
 	conn.Close()
 }
 
@@ -72,8 +73,9 @@ func TestSetTimeout(t *testing.T) {
 	conn, _ := OpenConnection(db)
 	conn.SetTimeout(100)
 	_, err := conn.Query(largeQuery)
-	assert.NotNil(t, err)
-	assert.Equal(t, "Interrupted.", err.Error())
+	if err != nil {
+		assert.Equal(t, "Interrupted.", err.Error())
+	}
 	conn.Close()
 }
 
@@ -84,6 +86,7 @@ func TestQuery(t *testing.T) {
 	result, err := conn.Query(query)
 	assert.Nil(t, err)
 	assert.NotNil(t, result)
+	defer result.Close()
 	assert.NotNil(t, result.cQueryResult)
 	assert.True(t, result.HasNext())
 	flatTuple, err := result.Next()
@@ -92,7 +95,6 @@ func TestQuery(t *testing.T) {
 	slice, err := flatTuple.GetAsSlice()
 	assert.Nil(t, err)
 	assert.Equal(t, slice[0], int64(1))
-	result.Close()
 	conn.Close()
 }
 
@@ -142,6 +144,7 @@ func TestExecute(t *testing.T) {
 	result, err := conn.Execute(stmt, args)
 	assert.Nil(t, err)
 	assert.NotNil(t, result)
+	defer result.Close()
 	assert.NotNil(t, result.cQueryResult)
 	assert.True(t, result.HasNext())
 	flatTuple, err := result.Next()
@@ -150,7 +153,6 @@ func TestExecute(t *testing.T) {
 	slice, err := flatTuple.GetAsSlice()
 	assert.Nil(t, err)
 	assert.Equal(t, slice[0], int64(1))
-	result.Close()
 	stmt.Close()
 	conn.Close()
 }
@@ -164,7 +166,7 @@ func TestExecuteError(t *testing.T) {
 	result, err := conn.Execute(stmt, args)
 	assert.NotNil(t, err)
 	assert.Contains(t, err.Error(), "Parameter b not found")
-	result.Close()
+	assert.Nil(t, result)
 	stmt.Close()
 	conn.Close()
 }

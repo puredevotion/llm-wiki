@@ -45,3 +45,18 @@ Code changes must be developed red-green with tests written before implementatio
 ## Package Boundaries
 
 See [../../docs/architecture/go-backend.md](../../docs/architecture/go-backend.md) and [../../docs/architecture/adr/0003-backend-module-boundaries.md](../../docs/architecture/adr/0003-backend-module-boundaries.md).
+
+## Native graph library (LadybugDB)
+
+The graph store uses the `go-ladybug` binding vendored in `third_party/go-ladybug`
+(upstream v0.17.0) and the matching prebuilt native library, which is fetched, not
+committed:
+
+```sh
+sh third_party/go-ladybug/download_lbug.sh   # installs liblbug v0.17.0 (static) into third_party/go-ladybug/lib
+```
+
+The script pins the library version. Keep it equal to the binding version: upstream's
+older script downloaded "latest", which is how the binding (0.13.1) and the library
+(0.16.1) drifted apart. The library is linked statically, so no `LD_LIBRARY_PATH` or
+`.so` file is needed at run time; only `libstdc++` (present in `distroless/cc`).

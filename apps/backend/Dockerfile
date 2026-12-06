@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile
 COPY apps/kb-web ./
 RUN pnpm build && find dist -type f -name '*.map' -delete
 
-FROM golang:1.25-bookworm AS build
+FROM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY third_party ./third_party
 COPY apps/backend ./apps/backend
@@ -26,10 +26,8 @@ RUN test -f apps/backend/internal/webui/dist/index.html \
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /data kbase && mkdir -p /data/migrations && chown -R kbase /data
-# rpath baked at build time points at the source tree, so ship the library
-# where the dynamic loader finds it.
-COPY --from=build /src/third_party/go-ladybug/lib/dynamic/linux-amd64/liblbug.so* /usr/local/lib/
-RUN ldconfig
+# liblbug is linked statically (go-ladybug v0.17.0 default), so only the C++
+# runtime (libstdc++6, installed above) is needed at run time.
 COPY --from=build /out/kbase-server /usr/local/bin/kbase-server
 COPY apps/backend/migrations /app/migrations
 USER 10001

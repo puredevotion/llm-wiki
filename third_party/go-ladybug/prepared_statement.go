@@ -13,12 +13,17 @@ type PreparedStatement struct {
 	isClosed           bool
 }
 
-// Close closes the PreparedStatement. Calling this method is optional.
-// The PreparedStatement will be closed automatically when it is garbage collected.
+// Close releases the underlying C resources for the PreparedStatement.
+// MUST be called when done to prevent resource leaks.
 func (stmt *PreparedStatement) Close() {
 	if stmt.isClosed {
 		return
 	}
 	C.lbug_prepared_statement_destroy(&stmt.cPreparedStatement)
 	stmt.isClosed = true
+}
+
+// IsReadOnly returns true if the prepared statement only performs read operations.
+func (stmt *PreparedStatement) IsReadOnly() bool {
+	return bool(C.lbug_prepared_statement_is_read_only(&stmt.cPreparedStatement))
 }

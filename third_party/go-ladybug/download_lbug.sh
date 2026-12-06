@@ -1,100 +1,84 @@
-#!/bin/bash
+#!/bin/sh
+# Wrapper around upstream download-liblbug.sh (same pattern as go-ladybug).
+# Downloads prebuilt liblbug into the local cgo library directory.
+set -eu
 
-set -e
+# Pinned native library; must match this binding (go-ladybug v0.17.0).
+# Override with LBUG_VERSION=x.y.z. Never default to "latest": that is how the
+# binding (0.13.1) and the library (0.16.1) drifted apart.
+LBUG_VERSION="${LBUG_VERSION:-0.17.0}"
+export LBUG_VERSION
 
-# Pinned release; override with LBUG_VERSION=x.y.z
-LBUG_VERSION="${LBUG_VERSION:-0.16.1}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# Detect OS
-os=$(uname -s)
-case $os in
-    Linux) os="linux" ;;
-    Darwin) os="osx" ;;
-    MINGW*|CYGWIN*) os="windows" ;;
-    *) echo "❌ Unsupported OS: $os"; exit 1 ;;
+ENV_FILE="${1:-$PROJECT_DIR/.cache/lbug-prebuilt.env}"
+CACHE_LIB_DIR="${LBUG_TARGET_DIR:-$SCRIPT_DIR/lib}"
+UPSTREAM_SCRIPT="$SCRIPT_DIR/download-liblbug.sh"
+UPSTREAM_URL="https://raw.githubusercontent.com/LadybugDB/ladybug/refs/heads/main/scripts/download-liblbug.sh"
+
+OS="$(uname -s)"
+case "$OS" in
+  MINGW*|MSYS*|CYGWIN*)
+    DEFAULT_LIB_KIND="shared"
+    ;;
+  *)
+    DEFAULT_LIB_KIND="static"
+    ;;
 esac
+LIB_KIND="${LBUG_LIB_KIND:-$DEFAULT_LIB_KIND}"
 
-# Detect Architecture
-arch=$(uname -m)
-case $arch in
-    x86_64) arch="x86_64" ;;
-    aarch64|arm64) arch="aarch64" ;;
-    *) echo "❌ Unsupported architecture: $arch"; exit 1 ;;
-esac
+# Fetch the upstream helper if needed.
+if [ ! -f "$UPSTREAM_SCRIPT" ]; then
+  echo "Fetching $UPSTREAM_URL ..."
+  curl -fsSL "$UPSTREAM_URL" -o "$UPSTREAM_SCRIPT"
+  chmod +x "$UPSTREAM_SCRIPT"
+fi
 
-# Determine asset name
-if [ "$os" = "osx" ]; then
-    asset="liblbug-osx-universal.tar.gz"
-    ext="tar.gz"
-elif [ "$os" = "windows" ]; then
-    if [ "$arch" != "x86_64" ]; then
-        echo "❌ Windows only supports x86_64 architecture"
-        exit 1
-    fi
-    asset="liblbug-windows-x86_64.zip"
-    ext="zip"
+LBUG_TARGET_DIR="$CACHE_LIB_DIR" LBUG_LIB_KIND="$LIB_KIND" bash "$UPSTREAM_SCRIPT"
+
+if [ "$LIB_KIND" = "shared" ]; then
+  case "$OS" in
+    Darwin)
+      LIB_PATH="$CACHE_LIB_DIR/liblbug.dylib"
+      ;;
+    Linux)
+      LIB_PATH="$CACHE_LIB_DIR/liblbug.so"
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      LIB_PATH="$CACHE_LIB_DIR/lbug_shared.dll"
+      ;;
+    *)
+      echo "Unsupported OS: $OS" >&2
+      exit 1
+      ;;
+  esac
 else
-    asset="liblbug-linux-${arch}.tar.gz"
-    ext="tar.gz"
+  case "$OS" in
+    MINGW*|MSYS*|CYGWIN*)
+      LIB_PATH="$CACHE_LIB_DIR/lbug.lib"
+      ;;
+    *)
+      LIB_PATH="$CACHE_LIB_DIR/liblbug.a"
+      ;;
+  esac
 fi
 
-echo "🔍 Detected OS: $os, Architecture: $arch"
-echo "📦 Downloading asset: $asset"
+if [ ! -f "$LIB_PATH" ]; then
+  echo "Expected precompiled library not found at $LIB_PATH" >&2
+  exit 1
+fi
 
-# Create temp directory
-temp_dir=$(mktemp -d)
-cd "$temp_dir"
-
-# Download the asset
-download_url="https://github.com/LadybugDB/ladybug/releases/download/v${LBUG_VERSION}/$asset"
-echo "   Downloading from: $download_url"
-
-if command -v curl >/dev/null 2>&1; then
-    curl -L -o "$asset" "$download_url"
-elif command -v wget >/dev/null 2>&1; then
-    wget -O "$asset" "$download_url"
+mkdir -p "$(dirname "$ENV_FILE")"
+if [ "$LIB_KIND" = "shared" ]; then
+  cat > "$ENV_FILE" <<EOF
+LBUG_C_API_LIB_PATH=$LIB_PATH
+EOF
 else
-    echo "❌ Neither curl nor wget is available"
-    exit 1
+  cat > "$ENV_FILE" <<EOF
+EXTRA_CMAKE_FLAGS=-DBUILD_LBUG=FALSE -DBUILD_SHELL=FALSE -DLBUG_API_USE_PRECOMPILED_LIB=TRUE -DLBUG_API_PRECOMPILED_LIB_PATH=$LIB_PATH
+EOF
 fi
 
-# Extract the asset
-if [ "$ext" = "tar.gz" ]; then
-    tar -xzf "$asset"
-else
-    unzip "$asset"
-fi
-
-# Find and copy lbug.h
-lbug_file=$(find . -name "lbug.h" | head -1)
-if [ -n "$lbug_file" ]; then
-    cp "$lbug_file" "$OLDPWD"
-    echo "✅ Copied lbug.h to project root"
-else
-    echo "❌ lbug.h not found in the extracted files"
-    exit 1
-fi
-
-# Find and copy shared libraries
-if [ "$os" = "linux" ]; then
-    # cgo_shared.go expects Go arch names (amd64/arm64)
-    case $arch in x86_64) goarch="amd64" ;; *) goarch="arm64" ;; esac
-    mkdir -p "$OLDPWD/lib/dynamic/linux-$goarch"
-    find . -name "liblbug.so*" -exec cp {} "$OLDPWD/lib/dynamic/linux-$goarch/" \;
-    echo "✅ Copied liblbug.so* to lib/dynamic/linux-$goarch/"
-elif [ "$os" = "osx" ]; then
-    mkdir -p "$OLDPWD/lib/dynamic/darwin"
-    find . -name "liblbug.dylib*" -exec cp {} "$OLDPWD/lib/dynamic/darwin/" \;
-    echo "✅ Copied liblbug.dylib* to lib/dynamic/darwin/"
-elif [ "$os" = "windows" ]; then
-    mkdir -p "$OLDPWD/lib/dynamic/windows"
-    find . -name "lbug_shared.dll" -exec cp {} "$OLDPWD/lib/dynamic/windows/" \;
-    find . -name "lbug_shared.lib" -exec cp {} "$OLDPWD/lib/dynamic/windows/" \;
-    echo "✅ Copied lbug_shared.dll and lbug_shared.lib to lib/dynamic/windows/"
-fi
-
-# Cleanup
-cd "$OLDPWD"
-rm -rf "$temp_dir"
-
-echo "🎉 Done!"
+echo "Wrote $ENV_FILE"
+echo "Resolved precompiled library: $LIB_PATH"

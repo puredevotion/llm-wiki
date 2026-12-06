@@ -66,12 +66,10 @@ func lbugNodeValueToGoValue(lbugValue C.lbug_value) (Node, error) {
 	C.lbug_node_val_get_id_val(&lbugValue, &idValue)
 	nodeId, _ := lbugValueToGoValue(idValue)
 	node.ID = nodeId.(InternalID)
-	C.lbug_value_destroy(&idValue)
 	labelValue := C.lbug_value{}
 	C.lbug_node_val_get_label_val(&lbugValue, &labelValue)
 	nodeLabel, _ := lbugValueToGoValue(labelValue)
 	node.Label = nodeLabel.(string)
-	C.lbug_value_destroy(&labelValue)
 	var propertySize C.uint64_t
 	C.lbug_node_val_get_property_size(&lbugValue, &propertySize)
 	var currentKey *C.char
@@ -87,7 +85,6 @@ func lbugNodeValueToGoValue(lbugValue C.lbug_value) (Node, error) {
 			errors = append(errors, err)
 		}
 		node.Properties[keyString] = value
-		C.lbug_value_destroy(&currentVal)
 	}
 	if len(errors) > 0 {
 		return node, fmt.Errorf("failed to get values: %v", errors)
@@ -104,20 +101,16 @@ func lbugRelValueToGoValue(lbugValue C.lbug_value) (Relationship, error) {
 	C.lbug_rel_val_get_id_val(&lbugValue, &idValue)
 	id, _ := lbugValueToGoValue(idValue)
 	relation.ID = id.(InternalID)
-	C.lbug_value_destroy(&idValue)
 	C.lbug_rel_val_get_src_id_val(&lbugValue, &idValue)
 	src, _ := lbugValueToGoValue(idValue)
 	relation.SourceID = src.(InternalID)
-	C.lbug_value_destroy(&idValue)
 	C.lbug_rel_val_get_dst_id_val(&lbugValue, &idValue)
 	dst, _ := lbugValueToGoValue(idValue)
 	relation.DestinationID = dst.(InternalID)
-	C.lbug_value_destroy(&idValue)
 	labelValue := C.lbug_value{}
 	C.lbug_rel_val_get_label_val(&lbugValue, &labelValue)
 	label, _ := lbugValueToGoValue(labelValue)
 	relation.Label = label.(string)
-	C.lbug_value_destroy(&labelValue)
 	var propertySize C.uint64_t
 	C.lbug_rel_val_get_property_size(&lbugValue, &propertySize)
 	var currentKey *C.char
@@ -133,7 +126,6 @@ func lbugRelValueToGoValue(lbugValue C.lbug_value) (Relationship, error) {
 			errors = append(errors, err)
 		}
 		relation.Properties[keyString] = value
-		C.lbug_value_destroy(&currentVal)
 	}
 	if len(errors) > 0 {
 		return relation, fmt.Errorf("failed to get values: %v", errors)
@@ -148,8 +140,6 @@ func lbugRecursiveRelValueToGoValue(lbugValue C.lbug_value) (RecursiveRelationsh
 	var relsVal C.lbug_value
 	C.lbug_value_get_recursive_rel_node_list(&lbugValue, &nodesVal)
 	C.lbug_value_get_recursive_rel_rel_list(&lbugValue, &relsVal)
-	defer C.lbug_value_destroy(&nodesVal)
-	defer C.lbug_value_destroy(&relsVal)
 	nodes, _ := lbugListValueToGoValue(nodesVal)
 	rels, _ := lbugListValueToGoValue(relsVal)
 	recursiveRel := RecursiveRelationship{}
@@ -188,7 +178,6 @@ func lbugListValueToGoValue(lbugValue C.lbug_value) ([]any, error) {
 			errors = append(errors, err)
 		}
 		list = append(list, value)
-		C.lbug_value_destroy(&currentVal)
 	}
 	if len(errors) > 0 {
 		return list, fmt.Errorf("failed to get values: %v", errors)
@@ -215,7 +204,6 @@ func lbugStructValueToGoValue(lbugValue C.lbug_value) (map[string]any, error) {
 			errors = append(errors, err)
 		}
 		structure[keyString] = value
-		C.lbug_value_destroy(&currentVal)
 	}
 	if len(errors) > 0 {
 		return structure, fmt.Errorf("failed to get values: %v", errors)
@@ -243,8 +231,6 @@ func lbugMapValueToGoValue(lbugValue C.lbug_value) ([]MapItem, error) {
 		if err != nil {
 			errors = append(errors, err)
 		}
-		C.lbug_value_destroy(&currentKey)
-		C.lbug_value_destroy(&currentValue)
 		mapItems = append(mapItems, MapItem{Key: key, Value: value})
 	}
 	if len(errors) > 0 {
@@ -479,6 +465,18 @@ func int128ToBigInt(value C.lbug_int128_t) (*big.Int, error) {
 	return bigInt, nil
 }
 
+func lbugValuesHaveSameDataType(left *C.lbug_value, right *C.lbug_value) bool {
+	var leftType C.lbug_logical_type
+	C.lbug_value_get_data_type(left, &leftType)
+	defer C.lbug_data_type_destroy(&leftType)
+
+	var rightType C.lbug_logical_type
+	C.lbug_value_get_data_type(right, &rightType)
+	defer C.lbug_data_type_destroy(&rightType)
+
+	return bool(C.lbug_data_type_equals(&leftType, &rightType))
+}
+
 // goMapToLbugStruct converts a map of string to any to a lbug_value representing
 // a STRUCT. It returns an error if the map is empty.
 func goMapToLbugStruct(value map[string]any) (*C.lbug_value, error) {
@@ -497,14 +495,15 @@ func goMapToLbugStruct(value map[string]any) (*C.lbug_value, error) {
 	}
 	sort.Strings(sortedKeys)
 	for _, k := range sortedKeys {
-		fieldNames = append(fieldNames, C.CString(k))
+		fieldName := C.CString(k)
+		fieldNames = append(fieldNames, fieldName)
+		defer C.free(unsafe.Pointer(fieldName))
 		lbugValue, error := goValueToLbugValue(value[k])
 		if error != nil {
 			return nil, fmt.Errorf("failed to convert value in the map with error: %w", error)
 		}
 		fieldValues = append(fieldValues, lbugValue)
 		defer C.lbug_value_destroy(lbugValue)
-		defer C.free(unsafe.Pointer(C.CString(k)))
 	}
 
 	var lbugValue *C.lbug_value
@@ -526,6 +525,8 @@ func goSliceOfMapItemsToLbugMap(slice []MapItem) (*C.lbug_value, error) {
 	}
 	keys := make([]*C.lbug_value, 0, len(slice))
 	values := make([]*C.lbug_value, 0, len(slice))
+	var firstKey *C.lbug_value
+	var firstValue *C.lbug_value
 	for _, item := range slice {
 		key, error := goValueToLbugValue(item.Key)
 		if error != nil {
@@ -533,12 +534,26 @@ func goSliceOfMapItemsToLbugMap(slice []MapItem) (*C.lbug_value, error) {
 		}
 		keys = append(keys, key)
 		defer C.lbug_value_destroy(key)
+		if !bool(C.lbug_value_is_null(key)) {
+			if firstKey == nil {
+				firstKey = key
+			} else if !lbugValuesHaveSameDataType(firstKey, key) {
+				return nil, fmt.Errorf("failed to create MAP value with status: %d. please make sure all the keys are of the same type and all the values are of the same type", C.LbugError)
+			}
+		}
 		value, error := goValueToLbugValue(item.Value)
 		if error != nil {
 			return nil, fmt.Errorf("failed to convert value in the slice with error: %w", error)
 		}
 		values = append(values, value)
 		defer C.lbug_value_destroy(value)
+		if !bool(C.lbug_value_is_null(value)) {
+			if firstValue == nil {
+				firstValue = value
+			} else if !lbugValuesHaveSameDataType(firstValue, value) {
+				return nil, fmt.Errorf("failed to create MAP value with status: %d. please make sure all the keys are of the same type and all the values are of the same type", C.LbugError)
+			}
+		}
 	}
 	var lbugValue *C.lbug_value
 	status := C.lbug_value_create_map(numItems, &keys[0], &values[0], &lbugValue)
@@ -557,6 +572,7 @@ func goSliceToLbugList(slice []any) (*C.lbug_value, error) {
 		return nil, fmt.Errorf("failed to create LIST value because the slice is empty")
 	}
 	values := make([]*C.lbug_value, 0, len(slice))
+	var firstValue *C.lbug_value
 	for _, item := range slice {
 		value, error := goValueToLbugValue(item)
 		if error != nil {
@@ -564,6 +580,13 @@ func goSliceToLbugList(slice []any) (*C.lbug_value, error) {
 		}
 		values = append(values, value)
 		defer C.lbug_value_destroy(value)
+		if !bool(C.lbug_value_is_null(value)) {
+			if firstValue == nil {
+				firstValue = value
+			} else if !lbugValuesHaveSameDataType(firstValue, value) {
+				return nil, fmt.Errorf("failed to create LIST value with status: %d. please make sure all the values are of the same type", C.LbugError)
+			}
+		}
 	}
 	var lbugValue *C.lbug_value
 	status := C.lbug_value_create_list(numItems, &values[0], &lbugValue)
