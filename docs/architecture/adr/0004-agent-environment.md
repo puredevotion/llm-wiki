@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Phase 1 (agent safety: identities, grants, policy engine, approval queue, audit log) is implemented; see `docs/architecture/agent-environment.md`. Later phases are not started.
+Proposed. Phase 1 (agent safety: machine and human identities, grants with an exact-match admin namespace, policy engine, human-only approvals with re-check and args hash, audit log written before execution, authenticated REST, versioned migrations) is implemented on `feat/phase1-policy` with review fixes on `feat/phase1-policy-fixes`, pending merge; see `docs/architecture/agent-environment.md`. Later phases are not started.
 
 ## Context
 
