@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -45,12 +46,13 @@ func run() error {
 	if migrationsPath == "" {
 		migrationsPath = "migrations"
 	}
-	// Auto-migrate Turso (all migrations/*.sql, idempotent, in name order)
+	// Apply pending migrations (schema_migrations). A failure is fatal: the
+	// server must not run against a half-migrated schema.
 	if err := sqlStore.MigrateDir(ctx, migrationsPath); err != nil {
-		logger.Warn("turso migration failed", "error", err)
-	} else {
-		logger.Info("turso migrated")
+		logger.Error("turso migration failed", "error", err)
+		return fmt.Errorf("turso migration failed: %w", err)
 	}
+	logger.Info("turso migrated")
 
 	// 2. Initialize Graph
 	graphStore, err := graph.NewStoreWithOptions(cfg.GraphDBPath, graph.Options{

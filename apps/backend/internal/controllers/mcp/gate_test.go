@@ -36,7 +36,7 @@ type gateEnv struct {
 	store    *memory.Store
 	human    *domain.Agent // the bootstrap human principal
 	limited  string        // token of agent with approve-tier identity writes
-	operator string // token of agent with exact admin grants
+	operator string        // token of agent with exact admin grants
 }
 
 func newGateEnv(t *testing.T) *gateEnv {
@@ -127,7 +127,7 @@ func TestGateBootstrapAdminKeepsWorking(t *testing.T) {
 		t.Fatalf("admin write failed: %s", text(res))
 	}
 	entries, _ := e.gate.Gateway.ListAudit(context.Background(), "", 10)
-	if len(entries) != 1 || entries[0].Decision != "allow" || entries[0].ResultStatus != "ok" || entries[0].Capability != "kb.identity:write" || entries[0].AgentID != "admin" {
+	if len(entries) != 2 || entries[0].Decision != "allow" || entries[0].ResultStatus != "ok" || entries[1].ResultStatus != "attempt" || entries[0].Capability != "kb.identity:write" || entries[0].AgentID != "admin" {
 		t.Fatalf("audit: %+v", entries)
 	}
 	dump, _ := json.Marshal(entries)

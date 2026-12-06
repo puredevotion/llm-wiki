@@ -194,6 +194,34 @@ func TestMigrateDirUpgradeKeepsAgentsAsMachines(t *testing.T) {
 	}
 }
 
+// File databases (production) run in WAL mode with a busy timeout, so a
+// concurrent writer waits instead of failing with "database is locked"
+// (which would make audit writes, and therefore gated calls, fail).
+func TestFileDSNUsesWALAndBusyTimeout(t *testing.T) {
+	for _, dsn := range []string{
+		"file:" + filepath.Join(t.TempDir(), "w.db"),
+		"file:" + filepath.Join(t.TempDir(), "w2.db") + "?cache=shared",
+	} {
+		s, err := NewStore(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mode string
+		var timeout int
+		if err := s.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+			t.Errorf("%s: journal_mode = %q (%v), want wal", dsn, mode, err)
+		}
+		if err := s.db.QueryRow("PRAGMA busy_timeout").Scan(&timeout); err != nil || timeout < 5000 {
+			t.Errorf("%s: busy_timeout = %d (%v), want >= 5000", dsn, timeout, err)
+		}
+		s.Close()
+	}
+	// Explicit settings in the DSN win.
+	if got := sqliteDSN("x.db?_busy_timeout=100"); got != "x.db?_busy_timeout=100&_journal_mode=WAL" {
+		t.Errorf("explicit busy timeout must be kept: %s", got)
+	}
+}
+
 func TestMigrationVersion(t *testing.T) {
 	for in, want := range map[string]string{
 		"/x/000001_initial.sql": "000001",

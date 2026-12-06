@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -43,4 +44,21 @@ func TestRun_ConfigVariations(t *testing.T) {
 			t.Error("expected error for bad DSN")
 		}
 	})
+}
+
+// A failed migration must stop the server, not just log a warning.
+func TestRun_MigrationFailureIsFatal(t *testing.T) {
+	tmpDir := t.TempDir()
+	migrations := t.TempDir()
+	if err := os.WriteFile(migrations+"/000001_broken.sql", []byte("THIS IS NOT SQL;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KBASE_TURSO_DSN", "file:"+tmpDir+"/t.db")
+	t.Setenv("KBASE_GRAPH_DB_PATH", tmpDir+"/g")
+	t.Setenv("KBASE_HTTP_ADDR", ":0")
+	t.Setenv("KBASE_MIGRATIONS_PATH", migrations)
+	err := run()
+	if err == nil || !strings.Contains(err.Error(), "migration") {
+		t.Fatalf("run() must fail on a broken migration, got %v", err)
+	}
 }

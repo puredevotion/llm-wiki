@@ -24,7 +24,7 @@ func NewStore(dsn string) (*Store, error) {
 	driver := "libsql"
 	if strings.HasPrefix(dsn, "file:") {
 		driver = "sqlite3"
-		dsn = strings.TrimPrefix(dsn, "file:")
+		dsn = sqliteDSN(strings.TrimPrefix(dsn, "file:"))
 	}
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
