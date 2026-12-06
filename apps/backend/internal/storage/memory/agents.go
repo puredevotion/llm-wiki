@@ -19,10 +19,13 @@ type Store struct {
 	audit     []*domain.AuditEntry
 	events    []*eventRow
 	txMu      sync.Mutex
+	projects  map[string]*domain.Project
+	tasks     map[string]*domain.Task
 }
 
 func NewStore() *Store {
-	return &Store{agents: map[string]*domain.Agent{}, approvals: map[string]*domain.Approval{}}
+	return &Store{agents: map[string]*domain.Agent{}, approvals: map[string]*domain.Approval{},
+		projects: map[string]*domain.Project{}, tasks: map[string]*domain.Task{}}
 }
 
 type Agents struct{ *Store }

@@ -35,7 +35,7 @@ func TestDomainEventSummary(t *testing.T) {
 		{DomainEvent{Type: EventAgentCreated, Payload: json.RawMessage(`{"name":"bot"}`)}, "Ann created agent bot"},
 		{DomainEvent{Type: EventAgentRevoked, SubjectID: "a9"}, "Ann revoked agent a9"},
 		{DomainEvent{Type: EventKnowledgeIngested, Payload: json.RawMessage(`{"title":"Summary: X"}`)}, "Ann ingested Summary: X"},
-		{DomainEvent{Type: "task.created"}, "Ann task.created"},
+		{DomainEvent{Type: "future.thing"}, "Ann future.thing"},
 	}
 	for _, c := range cases {
 		if got := c.e.Summary("Ann"); got != c.want {

@@ -108,7 +108,16 @@ func run() error {
 	gatewaySvc := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit()).WithEvents(sqlStore, outbox)
 	ingestion.WithEvents(outbox)
 	activitySvc := services.NewActivityService(activity.New(outbox, graphStore.Activity()))
-	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).WithAgents(agentSvc, gatewaySvc).WithActivity(activitySvc)
+	// Projects and tasks write task.* and project.* domain events to the same
+	// outbox, in the same transaction as the write.
+	taskEvents := services.WithDomainEvents(sqlStore, outbox)
+	projectSvc := services.NewProjectService(sqlStore.Projects(), graphStore.Graph(), taskEvents)
+	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph(), taskEvents)
+	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gatewaySvc.CountPending)
+	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
+		WithAgents(agentSvc, gatewaySvc).
+		WithActivity(activitySvc).
+		WithTasks(projectSvc, taskSvc, overviewSvc)
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})

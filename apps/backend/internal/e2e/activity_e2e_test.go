@@ -85,8 +85,12 @@ func newStack(t *testing.T) *stack {
 	}
 	gateway := services.NewGatewayService(sqlStore.Approvals(), sqlStore.Audit()).WithEvents(sqlStore, outbox)
 	activitySvc := services.NewActivityService(activity.New(outbox, graphStore.Activity()))
+	taskEvents := services.WithDomainEvents(sqlStore, outbox)
+	projectSvc := services.NewProjectService(sqlStore.Projects(), graphStore.Graph(), taskEvents)
+	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph(), taskEvents)
+	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gateway.CountPending)
 	server := rest.NewServer(config.Config{AgentToken: "boot-token"}, logger, ingestion, nil, nil, idSvc, timeSvc, services.NewGraphService(graphStore.Graph())).
-		WithAgents(agents, gateway).WithActivity(activitySvc)
+		WithAgents(agents, gateway).WithActivity(activitySvc).WithTasks(projectSvc, taskSvc, overviewSvc)
 	srv := httptest.NewServer(server.Handler())
 	t.Cleanup(srv.Close)
 	owner, err := agents.Authenticate(ctx, "owner-token")

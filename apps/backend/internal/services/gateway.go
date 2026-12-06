@@ -267,6 +267,16 @@ func (g *GatewayService) ListApprovals(ctx context.Context, status domain.Approv
 	return g.approvals.List(ctx, status, clampLimit(limit))
 }
 
+// CountPending returns how many approvals still await a decision, after
+// expiring stale ones.
+func (g *GatewayService) CountPending(ctx context.Context) (int, error) {
+	if err := g.expire(ctx); err != nil {
+		return 0, err
+	}
+	list, err := g.approvals.List(ctx, domain.ApprovalPending, 0)
+	return len(list), err
+}
+
 // Decide approves or denies a pending call. Only a human principal may
 // decide, and never its own request. When approving, the call is executed exactly once: only the caller
 // that wins the atomic pending->approved transition runs the executor, and an

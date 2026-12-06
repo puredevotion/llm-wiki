@@ -44,6 +44,14 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 		approvals[k] = cloneApproval(v)
 	}
 	audit := append([]*domain.AuditEntry(nil), s.audit...)
+	projects := make(map[string]*domain.Project, len(s.projects))
+	for k, v := range s.projects {
+		projects[k] = cloneProject(v)
+	}
+	tasks := make(map[string]*domain.Task, len(s.tasks))
+	for k, v := range s.tasks {
+		tasks[k] = cloneTask(v)
+	}
 	events := append([]*eventRow(nil), s.events...)
 	rows := make([]eventRow, len(events))
 	for i, e := range events {
@@ -53,6 +61,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 	if err := fn(ctx); err != nil {
 		s.mu.Lock()
 		s.agents, s.approvals, s.audit = agents, approvals, audit
+		s.projects, s.tasks = projects, tasks
 		s.events = events
 		for i, e := range events {
 			*e = rows[i]

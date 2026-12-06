@@ -371,6 +371,22 @@ func (p *Projector) projectGraph(ctx context.Context, e *domain.DomainEvent) err
 				return err
 			}
 		}
+
+	case domain.EventTaskCreated, domain.EventTaskUpdated, domain.EventTaskMoved, domain.EventTaskCompleted:
+		return p.projectTask(ctx, e)
+
+	case domain.EventProjectCreated, domain.EventProjectUpdated:
+		act, err := p.action(ctx, actionKey(e), e.Summary(""), e.Type, e.OccurredAt)
+		if err != nil {
+			return err
+		}
+		if err := p.performed(ctx, e.ActorID, act); err != nil {
+			return err
+		}
+		if err := p.ensureProjectNode(ctx, e.SubjectID, e.PayloadString("name")); err != nil {
+			return err
+		}
+		return p.edge(ctx, act, "Action", e.SubjectID, "Project", "ON")
 	}
 	// Other (future) event types only reach the timeline until they get a
 	// graph mapping here.
@@ -386,4 +402,44 @@ func (p *Projector) performed(ctx context.Context, actorID, action string) error
 		return err
 	}
 	return p.edge(ctx, actorID, "Actor", action, "Action", "PERFORMED")
+}
+
+// ensureProjectNode makes sure the Project node exists (the tasks service
+// mirrors it too, best-effort) so the ON edge never dangles.
+func (p *Projector) ensureProjectNode(ctx context.Context, id, name string) error {
+	props := map[string]any{}
+	if name != "" {
+		props["name"] = name
+	}
+	return p.graph.UpsertNode(ctx, id, "Project", props)
+}
+
+// projectTask projects task.* events: Actor -PERFORMED-> Action -ON-> Task,
+// and Action -ON-> Project when the task belongs to one, so the activity of
+// a project includes its tasks'.
+func (p *Projector) projectTask(ctx context.Context, e *domain.DomainEvent) error {
+	act, err := p.action(ctx, actionKey(e), e.Summary(""), e.Type, e.OccurredAt)
+	if err != nil {
+		return err
+	}
+	if err := p.performed(ctx, e.ActorID, act); err != nil {
+		return err
+	}
+	props := map[string]any{"title": e.PayloadString("title")}
+	if st := e.PayloadString("status"); st != "" {
+		props["status"] = st
+	}
+	if err := p.graph.UpsertNode(ctx, e.SubjectID, "Task", props); err != nil {
+		return err
+	}
+	if err := p.edge(ctx, act, "Action", e.SubjectID, "Task", "ON"); err != nil {
+		return err
+	}
+	if pid := e.PayloadString("project_id"); pid != "" {
+		if err := p.ensureProjectNode(ctx, pid, ""); err != nil {
+			return err
+		}
+		return p.edge(ctx, act, "Action", pid, "Project", "ON")
+	}
+	return nil
 }

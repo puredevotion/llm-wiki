@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed. Sits between Phase 1 (agent safety) and Phase 2 (scheduler).
+Accepted. The backend half (projects, tasks, overview, REST and MCP) is
+implemented on `feat/tasks-projects-backend`; `apps/web` is not started in this
+change. Sits between Phase 1 (agent safety) and Phase 2 (scheduler).
 
 ## Context
 
@@ -57,17 +59,65 @@ from the proef/druif palette.
 
 ### Data model additions (backend)
 
-Tasks and projects do not exist as first-class entities yet (timeline events
-have `kind=task` but no status). Phase 1.5 adds:
+Status: implemented (migration `000007_projects_tasks.sql`; `000006` belongs
+to the events stream).
+
+Tasks and projects were not first-class entities (timeline events have
+`kind=task` but no status). Phase 1.5 adds, in the hexagonal layout
+(`domain.Project`/`domain.Task`, ports in `repositories/tasks.go`, adapters in
+`storage/turso` and `storage/memory` sharing contract tests in
+`repositories/repotest`, `services.ProjectService`/`TaskService`/
+`OverviewService`):
 
 - `project` (id, name, status active|paused|done, description, metadata)
 - `task` (id, title, notes, status inbox|next|waiting|someday|done,
   project_id?, assignee_actor_id?, waiting_on_actor_id?, context?,
   due_at?, scheduled_at?, completed_at?, position for ordering)
-- relations to actors, teams and events reuse the graph store.
-- REST CRUD under `/api/v1/projects` and `/api/v1/tasks`, and matching MCP
-  tools (`kb.manage_project`, `kb.manage_task`) under the Phase 1 policy and
-  audit middleware so agents and the UI share one write path.
+- Optional references are stored as NULL (never an empty string) so the
+  foreign keys to `projects` and `actors` hold; a dangling reference is
+  checked explicitly and answered with `400`, whether or not the database
+  enforces foreign keys. Indexes: status+position, project, assignee, due.
+- Board semantics: `position` is the zero-based index inside the status
+  column. A move (`POST /api/v1/tasks/{id}/move {status, position}`, or a
+  PATCH that sets `status`/`position`) inserts at that index (clamped,
+  fractions floored; no position appends) and renumbers the destination and
+  source columns to 0..n-1. Entering `done` sets `completed_at`, leaving it
+  clears it. Titles are required; statuses are validated in service and schema.
+- Graph (best-effort, like the other services; SQL is the source of truth):
+  `Project` and `Task` nodes, `Task-[IN_PROJECT]->Project`,
+  `Task-[ASSIGNED_TO]->Person`, `Task-[WAITING_ON]->Person` (actors are
+  `Person` nodes). Edges are created when a reference is set or changed; the
+  graph port has no edge delete, so an edge to a previous project or actor
+  stays until the port grows one.
+- Change events: `services.ChangePublisher` (`PublishChange`) is the single
+  hook point where task and project changes (created, updated, moved) are
+  published. The default is a no-op; the domain-event outbox plugs in with
+  `services.WithChangePublisher`.
+
+REST (JSON, bearer, snake_case, RFC3339), all through the capability guard and
+audit like every `/api/v1/*` route:
+
+| Route | Capability |
+| --- | --- |
+| `GET/POST /api/v1/projects`, `GET/PATCH /api/v1/projects/{id}` | `kb.projects:read` / `kb.projects:write` |
+| `GET /api/v1/tasks?status=&project_id=&assignee=&due_before=&limit=`, `GET /api/v1/tasks/{id}` | `kb.tasks:read` |
+| `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks/{id}/move` | `kb.tasks:write` |
+| `GET /api/v1/overview` | `kb.tasks:read` |
+
+`/api/v1/overview` returns `{counts:{inbox,next,waiting,someday,done,projects,
+people}, pending_approvals, overdue_tasks, due_today, inbox_count}`. Day
+boundaries are UTC: overdue means due before today, due today means due within
+today; `people` counts actors of kind `person`; `pending_approvals` comes from
+the approvals queue (zero when no queue is configured).
+
+MCP tools `kb.manage_project`, `kb.manage_task` and the read-only
+`kb.list_tasks` go through the same gate (grants allow/approve/deny, audit
+rows). Capability mapping: `get`/`list` actions and `kb.list_tasks` need the
+`:read` capability, everything else `:write`. An approve-tier write is parked
+and runs through the ungated executor once a human approves it.
+
+Not part of this change: the web app, the `/api/v1/activity` route and
+`kb.activity:read` (events stream), the domain-event outbox.
 
 ### Auth
 

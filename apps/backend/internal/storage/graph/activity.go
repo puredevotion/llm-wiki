@@ -22,7 +22,7 @@ type activityRepo struct{ *Store }
 // relatedLabels are the node tables an Action can act on, with the property
 // that names each.
 var relatedLabels = []struct{ label, nameProp string }{
-	{"Zettel", "title"}, {"Source", "title"}, {"Project", "name"}, {"Topic", "name"},
+	{"Zettel", "title"}, {"Source", "title"}, {"Project", "name"}, {"Task", "title"}, {"Topic", "name"},
 	{"Person", "name"}, {"Actor", "name"}, {"Approval", "tool"},
 }
 

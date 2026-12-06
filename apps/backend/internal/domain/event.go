@@ -17,6 +17,12 @@ const (
 	EventAgentCreated      = "agent.created"
 	EventAgentRevoked      = "agent.revoked"
 	EventKnowledgeIngested = "knowledge.ingested"
+	EventTaskCreated       = "task.created"
+	EventTaskUpdated       = "task.updated"
+	EventTaskMoved         = "task.moved"
+	EventTaskCompleted     = "task.completed"
+	EventProjectCreated    = "project.created"
+	EventProjectUpdated    = "project.updated"
 )
 
 // DomainEvent is an immutable fact ("who did what, when, to what") written to
@@ -76,6 +82,18 @@ func (e *DomainEvent) Summary(actorName string) string {
 		return fmt.Sprintf("%s revoked agent %s", actorName, e.SubjectID)
 	case EventKnowledgeIngested:
 		return fmt.Sprintf("%s ingested %s", actorName, e.PayloadString("title"))
+	case EventTaskCreated:
+		return fmt.Sprintf("%s created task %q", actorName, e.PayloadString("title"))
+	case EventTaskUpdated:
+		return fmt.Sprintf("%s updated task %q", actorName, e.PayloadString("title"))
+	case EventTaskMoved:
+		return fmt.Sprintf("%s moved task %q from %s to %s", actorName, e.PayloadString("title"), e.PayloadString("from_status"), e.PayloadString("status"))
+	case EventTaskCompleted:
+		return fmt.Sprintf("%s completed task %q", actorName, e.PayloadString("title"))
+	case EventProjectCreated:
+		return fmt.Sprintf("%s created project %q", actorName, e.PayloadString("name"))
+	case EventProjectUpdated:
+		return fmt.Sprintf("%s updated project %q", actorName, e.PayloadString("name"))
 	}
 	return strings.TrimSpace(actorName + " " + e.Type)
 }
