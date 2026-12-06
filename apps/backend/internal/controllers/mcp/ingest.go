@@ -12,7 +12,7 @@ import (
 )
 
 type IngestInput struct {
-	Token        string   `json:"token" jsonschema:"agent api token for authentication"`
+	Token        string   `json:"token,omitempty" jsonschema:"optional agent api token; not needed when the request carries a Bearer header"`
 	Project      string   `json:"project" jsonschema:"name of the project this conversation belongs to"`
 	Participants []string `json:"participants" jsonschema:"list of people involved in the conversation"`
 	Topics       []string `json:"topics" jsonschema:"list of topics covered in the conversation"`
@@ -37,7 +37,7 @@ func registerIngestTool(server *mcpsdk.Server, logger *slog.Logger, ingestion *s
 func ingestToolHandler(logger *slog.Logger, ingestion *services.IngestionService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, IngestInput) (*mcpsdk.CallToolResult, IngestOutput, error) {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest, input IngestInput) (*mcpsdk.CallToolResult, IngestOutput, error) {
 		// 1. Authenticate
-		if !tokenValid(input.Token, agentToken) {
+		if !authorized(ctx, input.Token, agentToken) {
 			logger.WarnContext(ctx, "unauthorized ingest attempt")
 			return nil, IngestOutput{}, fmt.Errorf("unauthorized: invalid agent token")
 		}

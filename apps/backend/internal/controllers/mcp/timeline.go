@@ -12,7 +12,7 @@ import (
 )
 
 type TimelineInput struct {
-	Token      string           `json:"token" jsonschema:"agent api token"`
+	Token      string           `json:"token,omitempty" jsonschema:"optional agent api token; not needed when the request carries a Bearer header"`
 	Action     string           `json:"action" jsonschema:"record_event, get_timeline, relate_event"`
 	Event      *domain.Event    `json:"event,omitempty" jsonschema:"event data for record_event"`
 	StartsAt   string           `json:"starts_at,omitempty" jsonschema:"RFC3339 start of range for get_timeline"`
@@ -38,7 +38,7 @@ func registerTimelineTools(server *mcpsdk.Server, logger *slog.Logger, timeSvc *
 
 func timelineToolHandler(logger *slog.Logger, timeSvc *services.TimelineService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, TimelineInput) (*mcpsdk.CallToolResult, TimelineOutput, error) {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest, input TimelineInput) (*mcpsdk.CallToolResult, TimelineOutput, error) {
-		if !tokenValid(input.Token, agentToken) {
+		if !authorized(ctx, input.Token, agentToken) {
 			return nil, TimelineOutput{}, fmt.Errorf("unauthorized: invalid agent token")
 		}
 

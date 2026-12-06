@@ -20,7 +20,7 @@ const (
 )
 
 type IdentityInput struct {
-	Token  string         `json:"token" jsonschema:"agent api token"`
+	Token  string         `json:"token,omitempty" jsonschema:"optional agent api token; not needed when the request carries a Bearer header"`
 	Action IdentityAction `json:"action" jsonschema:"the identity management action to perform"`
 
 	// Full entity objects
@@ -48,7 +48,7 @@ func registerIdentityTools(server *mcpsdk.Server, logger *slog.Logger, idSvc *se
 
 func identityToolHandler(logger *slog.Logger, idSvc *services.IdentityService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, IdentityInput) (*mcpsdk.CallToolResult, IdentityOutput, error) {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest, input IdentityInput) (*mcpsdk.CallToolResult, IdentityOutput, error) {
-		if !tokenValid(input.Token, agentToken) {
+		if !authorized(ctx, input.Token, agentToken) {
 			return nil, IdentityOutput{}, fmt.Errorf("unauthorized: invalid agent token")
 		}
 
