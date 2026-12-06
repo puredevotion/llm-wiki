@@ -9,12 +9,14 @@ package webui
 import (
 	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -22,9 +24,36 @@ import (
 //go:embed all:dist
 var embedded embed.FS
 
-// ContentSecurityPolicy is sent with every response of the web UI handler. Tamagui injects
-// style tags at runtime, hence 'unsafe-inline' for styles only; scripts stay 'self'.
-const ContentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+// ContentSecurityPolicy is the policy for a bundle without inline scripts. Tamagui injects
+// style tags at runtime, hence 'unsafe-inline' for styles only; scripts stay 'self', and
+// inline scripts in index.html are allowed by their sha256 hash (see cspFor).
+const ContentSecurityPolicy = cspScripts + cspRest
+
+const (
+	cspScripts = "default-src 'self'; script-src 'self'"
+	cspRest    = "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+)
+
+var (
+	inlineScript = regexp.MustCompile(`(?is)<script(\s[^>]*)?>(.*?)</script\s*>`)
+	srcAttr      = regexp.MustCompile(`(?i)\ssrc\s*=`)
+)
+
+// cspFor allows exactly the inline scripts of index (the theme pre-paint snippet) by hash,
+// so the policy never needs 'unsafe-inline' for scripts.
+func cspFor(index []byte) string {
+	var b strings.Builder
+	b.WriteString(cspScripts)
+	for _, m := range inlineScript.FindAllSubmatch(index, -1) {
+		if srcAttr.Match(m[1]) {
+			continue
+		}
+		sum := sha256.Sum256(m[2])
+		b.WriteString(" 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'")
+	}
+	b.WriteString(cspRest)
+	return b.String()
+}
 
 const (
 	indexName      = "index.html"
@@ -74,11 +103,16 @@ type handler struct {
 	fallback http.Handler
 	hasIndex bool
 	etags    map[string]string
+	csp      string
 }
 
 // New serves fsys as the web UI. fallback answers "/" when fsys holds no index.html.
 func New(fsys fs.FS, fallback http.Handler) http.Handler {
-	return &handler{fsys: fsys, fallback: fallback, hasIndex: HasIndex(fsys), etags: computeETags(fsys)}
+	h := &handler{fsys: fsys, fallback: fallback, hasIndex: HasIndex(fsys), etags: computeETags(fsys), csp: ContentSecurityPolicy}
+	if index, err := fs.ReadFile(fsys, indexName); err == nil {
+		h.csp = cspFor(index)
+	}
+	return h
 }
 
 // computeETags hashes every file once at startup: embedded files carry no modification time,
@@ -137,7 +171,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hdr := w.Header()
-	hdr.Set("Content-Security-Policy", ContentSecurityPolicy)
+	hdr.Set("Content-Security-Policy", h.csp)
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("Referrer-Policy", "no-referrer")
 	hdr.Set("X-Frame-Options", "DENY")

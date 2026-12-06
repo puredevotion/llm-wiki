@@ -1,9 +1,12 @@
 package webui
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io/fs"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -34,6 +37,31 @@ func (n noSeekFS) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 	return noSeekFile{f: f, fail: name == n.failRead}, nil
+}
+
+func TestInlineScriptsAreAllowedByHash(t *testing.T) {
+	inline := "\n      try { document.documentElement.dataset.theme = 'dark' } catch (e) {}\n    "
+	fsys := bundle()
+	fsys["index.html"] = &fstest.MapFile{Data: []byte(`<!doctype html><html><head><SCRIPT>` + inline + `</SCRIPT>` +
+		`<script type="module" crossorigin src="/assets/index-abc123.js"></script></head><body></body></html>`)}
+	sum := sha256.Sum256([]byte(inline))
+	want := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+
+	h := New(fsys, fallback)
+	csp := do(h, http.MethodGet, "/").Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src 'self' "+want+";") {
+		t.Fatalf("csp %q does not allow the inline script by hash %s", csp, want)
+	}
+	if strings.Count(csp, "'sha256-") != 1 {
+		t.Fatalf("external scripts must not be hashed: %q", csp)
+	}
+	if strings.Contains(csp, "'unsafe-inline'; img") == false || strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+		t.Fatalf("unexpected csp %q", csp)
+	}
+	// Every response of the handler carries the same policy.
+	if got := do(h, http.MethodGet, "/assets/index-abc123.js").Header().Get("Content-Security-Policy"); got != csp {
+		t.Fatalf("asset csp %q", got)
+	}
 }
 
 func TestNonSeekableFilesAreServed(t *testing.T) {
