@@ -195,26 +195,34 @@ func (r *approvalRepo) SetResult(ctx context.Context, id, resultStatus string) e
 	return err
 }
 
-func (r *approvalRepo) ExpirePending(ctx context.Context, now time.Time) (int, error) {
-	res, err := r.db.ExecContext(ctx, "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", fmtTS(now))
+func (r *approvalRepo) ExpirePending(ctx context.Context, now time.Time) ([]*domain.Approval, error) {
+	rows, err := r.db.QueryContext(ctx, "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ? RETURNING "+approvalCols, fmtTS(now))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
+	defer rows.Close()
+	var out []*domain.Approval
+	for rows.Next() {
+		a, err := scanApproval(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 type auditRepo struct{ *Store }
 
 func (r *auditRepo) Append(ctx context.Context, e *domain.AuditEntry) error {
 	_, err := r.db.ExecContext(ctx,
-		"INSERT INTO audit_log (id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		e.ID, e.AgentID, e.Tool, e.Capability, e.Decision, e.ArgsHash, e.ArgsSummary, e.ResultStatus, e.RequestID, e.ApprovalID, fmtTS(e.CreatedAt))
+		"INSERT INTO audit_log (id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, decided_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		e.ID, e.AgentID, e.Tool, e.Capability, e.Decision, e.ArgsHash, e.ArgsSummary, e.ResultStatus, e.RequestID, e.ApprovalID, e.DecidedBy, fmtTS(e.CreatedAt))
 	return err
 }
 
 func (r *auditRepo) List(ctx context.Context, agentID string, limit int) ([]*domain.AuditEntry, error) {
-	q := "SELECT id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, created_at FROM audit_log"
+	q := "SELECT id, agent_id, tool, capability, decision, args_hash, args_summary, result_status, request_id, approval_id, decided_by, created_at FROM audit_log"
 	var args []any
 	if agentID != "" {
 		q += " WHERE agent_id = ?"
@@ -234,7 +242,7 @@ func (r *auditRepo) List(ctx context.Context, agentID string, limit int) ([]*dom
 	for rows.Next() {
 		e := &domain.AuditEntry{}
 		var created string
-		if err := rows.Scan(&e.ID, &e.AgentID, &e.Tool, &e.Capability, &e.Decision, &e.ArgsHash, &e.ArgsSummary, &e.ResultStatus, &e.RequestID, &e.ApprovalID, &created); err != nil {
+		if err := rows.Scan(&e.ID, &e.AgentID, &e.Tool, &e.Capability, &e.Decision, &e.ArgsHash, &e.ArgsSummary, &e.ResultStatus, &e.RequestID, &e.ApprovalID, &e.DecidedBy, &created); err != nil {
 			return nil, err
 		}
 		e.CreatedAt = parseTS(created)

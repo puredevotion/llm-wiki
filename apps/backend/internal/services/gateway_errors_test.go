@@ -23,9 +23,9 @@ func (f failApprovals) Create(ctx context.Context, a *domain.Approval) error {
 	}
 	return f.Approvals.Create(ctx, a)
 }
-func (f failApprovals) ExpirePending(ctx context.Context, t time.Time) (int, error) {
+func (f failApprovals) ExpirePending(ctx context.Context, t time.Time) ([]*domain.Approval, error) {
 	if f.failExpire {
-		return 0, errBoom
+		return nil, errBoom
 	}
 	return f.Approvals.ExpirePending(ctx, t)
 }

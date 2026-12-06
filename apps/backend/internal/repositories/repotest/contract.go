@@ -121,9 +121,12 @@ func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 		t.Fatalf("result not set: %+v", got)
 	}
 
-	n, err := repo.ExpirePending(ctx, base.Add(10*time.Second))
-	if err != nil || n != 1 {
-		t.Fatalf("expire: %d %v", n, err)
+	expired, err := repo.ExpirePending(ctx, base.Add(10*time.Second))
+	if err != nil || len(expired) != 1 || expired[0].ID != "p3" || expired[0].Status != domain.ApprovalExpired || expired[0].AgentID != "a1" || expired[0].Capability != "kb.identity:write" {
+		t.Fatalf("expire must return the expired approvals: %+v %v", expired, err)
+	}
+	if again, _ := repo.ExpirePending(ctx, base.Add(10*time.Second)); len(again) != 0 {
+		t.Fatalf("already expired approvals are not returned again: %+v", again)
 	}
 	got, _ = repo.FindByID(ctx, "p3")
 	if got.Status != domain.ApprovalExpired {
@@ -142,7 +145,7 @@ func AuditContract(t *testing.T, repo repositories.AuditRepository) {
 	ctx := context.Background()
 	for i, agent := range []string{"a1", "a2", "a1"} {
 		e := &domain.AuditEntry{ID: string(rune('x' + i)), AgentID: agent, Tool: "kb.search", Capability: "kb.search:read", Decision: "allow",
-			ArgsHash: "h", ArgsSummary: "query=hi", ResultStatus: "ok", RequestID: "r", CreatedAt: base.Add(time.Duration(i) * time.Second)}
+			ArgsHash: "h", ArgsSummary: "query=hi", ResultStatus: "ok", RequestID: "r", DecidedBy: "owner", CreatedAt: base.Add(time.Duration(i) * time.Second)}
 		if err := repo.Append(ctx, e); err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +161,7 @@ func AuditContract(t *testing.T, repo repositories.AuditRepository) {
 	if lim, _ := repo.List(ctx, "", 1); len(lim) != 1 {
 		t.Fatal("limit")
 	}
-	if all[0].ArgsSummary != "query=hi" || !all[0].CreatedAt.Equal(base.Add(2*time.Second)) {
+	if all[0].ArgsSummary != "query=hi" || all[0].DecidedBy != "owner" || !all[0].CreatedAt.Equal(base.Add(2*time.Second)) {
 		t.Fatalf("fields roundtrip: %+v", all[0])
 	}
 }

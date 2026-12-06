@@ -149,17 +149,17 @@ func (r Approvals) SetResult(_ context.Context, id, resultStatus string) error {
 	return nil
 }
 
-func (r Approvals) ExpirePending(_ context.Context, now time.Time) (int, error) {
+func (r Approvals) ExpirePending(_ context.Context, now time.Time) ([]*domain.Approval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := 0
+	var out []*domain.Approval
 	for _, a := range r.approvals {
 		if a.Status == domain.ApprovalPending && !a.ExpiresAt.After(now) {
 			a.Status = domain.ApprovalExpired
-			n++
+			out = append(out, cloneApproval(a))
 		}
 	}
-	return n, nil
+	return out, nil
 }
 
 func (r Audit) Append(_ context.Context, e *domain.AuditEntry) error {

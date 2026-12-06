@@ -71,7 +71,7 @@ func TestDecideExecutesOnce(t *testing.T) {
 		t.Fatalf("unexpected final state: %+v", got)
 	}
 	logs, _ := g.ListAudit(ctx, "req", 10)
-	if len(logs) != 1 || logs[0].Decision != "approved" || logs[0].ApprovalID != a.ID || strings.Contains(logs[0].ArgsSummary, "hunter2") {
+	if len(logs) != 2 || logs[0].Decision != "approved" || logs[0].ResultStatus != "ok" || logs[1].ResultStatus != "approved" || logs[0].ApprovalID != a.ID || strings.Contains(logs[0].ArgsSummary, "hunter2") {
 		t.Fatalf("execution audit row wrong: %+v", logs)
 	}
 }

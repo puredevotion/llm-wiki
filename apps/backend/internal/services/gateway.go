@@ -37,6 +37,9 @@ var (
 // unknown.
 type AgentLookup func(ctx context.Context, id string) (*domain.Agent, error)
 
+// SystemDecider is recorded as decided_by when an approval expires.
+const SystemDecider = "system"
+
 // DefaultApprovalTTL is how long a parked call waits for a decision.
 const DefaultApprovalTTL = 24 * time.Hour
 
@@ -138,9 +141,31 @@ func (g *GatewayService) Park(ctx context.Context, agent *domain.Agent, tool, ca
 	return a, nil
 }
 
+// expire moves stale pending approvals to expired and audits each one once.
+func (g *GatewayService) expire(ctx context.Context) error {
+	expired, err := g.approvals.ExpirePending(ctx, g.now())
+	if err != nil {
+		return err
+	}
+	for _, a := range expired {
+		g.recordDecision(ctx, a, "expired", "expired", SystemDecider)
+	}
+	return nil
+}
+
+// recordDecision appends the audit row of an approval decision. It outlives
+// the request context; a failure is returned to nobody but is never silent
+// in the approval itself (status and decided_by are stored there too).
+func (g *GatewayService) recordDecision(ctx context.Context, a *domain.Approval, decision, result, by string) {
+	_ = g.Record(context.WithoutCancel(ctx), &domain.AuditEntry{
+		AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: decision,
+		ArgsHash: a.ArgsHash, ResultStatus: result, RequestID: NewRequestID(), ApprovalID: a.ID, DecidedBy: by,
+	})
+}
+
 // ListApprovals expires stale entries first, then lists newest first.
 func (g *GatewayService) ListApprovals(ctx context.Context, status domain.ApprovalStatus, limit int) ([]*domain.Approval, error) {
-	if _, err := g.approvals.ExpirePending(ctx, g.now()); err != nil {
+	if err := g.expire(ctx); err != nil {
 		return nil, err
 	}
 	return g.approvals.List(ctx, status, clampLimit(limit))
@@ -154,7 +179,7 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 	if !decider.IsHuman() {
 		return nil, ErrNotHuman
 	}
-	if _, err := g.approvals.ExpirePending(ctx, g.now()); err != nil {
+	if err := g.expire(ctx); err != nil {
 		return nil, err
 	}
 	a, err := g.approvals.FindByID(ctx, id)
@@ -189,12 +214,11 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 	}
 	if rejectReason != "" {
 		_ = g.approvals.SetResult(ctx, id, "rejected_policy")
-		hash, summary := SummarizeArgs(a.Args)
-		_ = g.Record(context.WithoutCancel(ctx), &domain.AuditEntry{
-			AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: "denied",
-			ArgsHash: hash, ArgsSummary: summary, ResultStatus: "rejected_policy", RequestID: NewRequestID(), ApprovalID: id,
-		})
+		g.recordDecision(ctx, a, "denied", "rejected_policy", decider.ID)
 		return nil, fmt.Errorf("%w: %s", ErrRequesterNotAuthorized, rejectReason)
+	}
+	if !approve {
+		g.recordDecision(ctx, a, "denied", "denied", decider.ID)
 	}
 	if approve {
 		a, err = g.approvals.FindByID(ctx, id)
@@ -204,12 +228,11 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		// Run exactly what was approved.
 		if h, _ := SummarizeArgs(a.Args); h != a.ArgsHash {
 			_ = g.approvals.SetResult(ctx, id, "rejected_args_mismatch")
-			_ = g.Record(context.WithoutCancel(ctx), &domain.AuditEntry{
-				AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: "denied",
-				ArgsHash: h, ResultStatus: "rejected_args_mismatch", RequestID: NewRequestID(), ApprovalID: id,
-			})
+			g.recordDecision(ctx, a, "denied", "rejected_args_mismatch", decider.ID)
 			return nil, ErrArgsMismatch
 		}
+		// The decision is on record before the call runs.
+		g.recordDecision(ctx, a, "approved", "approved", decider.ID)
 		result := "no_executor"
 		g.mu.RLock()
 		exec := g.executor
@@ -220,11 +243,7 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		if err := g.approvals.SetResult(ctx, id, result); err != nil {
 			return nil, err
 		}
-		hash, summary := SummarizeArgs(a.Args)
-		_ = g.Record(ctx, &domain.AuditEntry{
-			AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: "approved",
-			ArgsHash: hash, ArgsSummary: summary, ResultStatus: result, RequestID: NewRequestID(), ApprovalID: id,
-		})
+		g.recordDecision(ctx, a, "approved", result, decider.ID)
 	}
 	return g.approvals.FindByID(ctx, id)
 }

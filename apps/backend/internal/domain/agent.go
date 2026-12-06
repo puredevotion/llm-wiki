@@ -100,5 +100,6 @@ type AuditEntry struct {
 	ResultStatus string    `json:"result_status"`
 	RequestID    string    `json:"request_id"`
 	ApprovalID   string    `json:"approval_id,omitempty"`
+	DecidedBy    string    `json:"decided_by,omitempty"` // approval decisions: human id, or "system" for expiry
 	CreatedAt    time.Time `json:"created_at"`
 }

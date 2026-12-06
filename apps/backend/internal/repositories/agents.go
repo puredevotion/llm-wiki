@@ -31,8 +31,8 @@ type ApprovalRepository interface {
 	Decide(ctx context.Context, id string, status domain.ApprovalStatus, by string, at time.Time) (bool, error)
 	SetResult(ctx context.Context, id, resultStatus string) error
 	// ExpirePending marks pending approvals whose expiry is at or before now
-	// as expired and returns how many changed.
-	ExpirePending(ctx context.Context, now time.Time) (int, error)
+	// as expired and returns exactly the approvals it changed.
+	ExpirePending(ctx context.Context, now time.Time) ([]*domain.Approval, error)
 }
 
 // AuditRepository is append-only: there is no update or delete.
