@@ -68,12 +68,16 @@ cache-header rules are identical, so the switch is a deployment change, not a co
   browser's `localStorage` (opt-in). Signing out clears it and tells the service worker to drop the
   cached overview and task list, which belong to whoever fetched them.
 - Create a dedicated human agent for the UI (`kind=human`) with `kb.tasks:*`, `kb.projects:*`,
-  `kb.activity:read`, `kb.identity:read`, `approvals` read/decide and audit read grants; approving
-  needs a human principal and the backend refuses self-approval regardless of the UI.
+  `kb.activity:read`, `kb.identity:read`, `admin.approvals:decide` and audit read grants;
+  `admin.agents:manage` is not required. Approving needs a human principal and the backend refuses
+  self-approval regardless of the UI.
 - The UI probes `GET /api/v1/agents` (human-only) to learn whether the principal is human, because
   the shared contract has no `whoami`. A `GET /api/v1/me` returning `{id, name, kind, grants}`
-  would replace that probe; until then a 403 means "not human" and an unreachable backend means
-  "unknown" (decisions stay disabled).
+  would replace that probe; until then only the human-only 403 ("human principal required") means
+  "machine" (decisions disabled); any other failure, including a capability 403, is "unknown" and
+  decisions stay enabled because the backend enforces them.
+- The sign-in token check sends `X-KB-Verify: 1`, which the service worker never answers from its
+  cache; the API cache is also cleared on a 401 and whenever the app starts without a token.
 - Build variables are compile-time only (`VITE_API_MOCK`, `VITE_API_BASE`); there are no secrets in
   the bundle. Leave `VITE_API_BASE` empty for same-origin.
 

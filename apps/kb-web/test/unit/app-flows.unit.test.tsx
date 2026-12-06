@@ -1,7 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import { renderApp } from "../support/harness";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildApi } from "../../src/lib/app";
+import { createAuthStore } from "../../src/lib/auth";
+import { memoryStorage, renderApp } from "../support/harness";
 
 const user = () => userEvent.setup();
 const TYPED = "human-typed-value";
@@ -53,6 +55,34 @@ describe("token entry", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "lacks the kb.tasks:read capability",
     );
+  });
+});
+
+describe("cached API answers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("tells the worker to drop its API cache on a 401 and when starting without a token", async () => {
+    const postMessage = vi.fn<(m: unknown) => void>();
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      serviceWorker: { getRegistration: async () => ({ active: { postMessage } }) },
+    });
+    renderApp({ token: undefined });
+    await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: "CLEAR_API_CACHE" }));
+  });
+
+  it("clears the worker's API cache when the backend answers 401", async () => {
+    const postMessage = vi.fn<(m: unknown) => void>();
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      serviceWorker: { getRegistration: async () => ({ active: { postMessage } }) },
+    });
+    vi.stubGlobal("fetch", async () => new Response("unauthorized", { status: 401 }));
+    const store = createAuthStore(memoryStorage());
+    store.set("revoked", false);
+    await expect(buildApi(store, false).overview()).rejects.toMatchObject({ status: 401 });
+    expect(store.get().token).toBeUndefined();
+    await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: "CLEAR_API_CACHE" }));
   });
 });
 
@@ -395,6 +425,18 @@ describe("approvals", () => {
     expect(await screen.findByRole("note")).toHaveTextContent("non-human token");
     expect(approve).toBeDisabled();
     expect(screen.getByRole("button", { name: "Deny gmail.send" })).toBeDisabled();
+  });
+
+  it("keeps decisions enabled when the probe hits a capability 403", async () => {
+    const view = renderApp({ hash: "#/approvals" });
+    const original = view.backend.handle;
+    view.backend.handle = (req) =>
+      req.path.endsWith("/agents")
+        ? { status: 403, body: "forbidden: missing capability" }
+        : original(req);
+    const approve = await screen.findByRole("button", { name: "Approve gmail.send" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("shows a decision error from the backend", async () => {

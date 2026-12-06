@@ -108,6 +108,31 @@ describe("api client against the mock backend", () => {
     expect((await human.api.approvals("pending")).length).toBe(0);
   });
 
+  it("sends the verify marker on a token check", async () => {
+    const seen: Headers[] = [];
+    const base = createMockBackend();
+    const inner = mockFetch(base);
+    const api = createApi({
+      baseUrl: "",
+      getToken: () => undefined,
+      fetch: async (input, init) => {
+        seen.push(new Headers(init?.headers));
+        return inner(input, init);
+      },
+    });
+    await api.check("t");
+    expect(seen[0]?.get("X-KB-Verify")).toBe("1");
+  });
+
+  it("treats a capability 403 as unknown, not machine", async () => {
+    const api = createApi({
+      baseUrl: "",
+      getToken: () => "t",
+      fetch: async () => new Response("forbidden: missing admin.agents:manage", { status: 403 }),
+    });
+    expect(await api.principal()).toBe("unknown");
+  });
+
   it("treats a failing probe as an unknown principal", async () => {
     const api = createApi({
       baseUrl: "",

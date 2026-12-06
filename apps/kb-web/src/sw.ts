@@ -69,7 +69,7 @@ registerRoute(
 registerRoute(
   ({ request, url }) =>
     url.origin === scopeURL.origin &&
-    isOfflineRead(request.method, url.pathname, scopeURL.pathname),
+    isOfflineRead(request.method, url.pathname, scopeURL.pathname, request.headers),
   new NetworkFirst({
     cacheName: API_READ,
     networkTimeoutSeconds: 5,

@@ -119,6 +119,11 @@ describe("service worker cache rules", () => {
     expect(isOfflineRead("GET", "/api/v1/tasks/task-1", "/")).toBe(false);
     expect(isOfflineRead("GET", "/other/api/v1/tasks", "/kb/")).toBe(false);
   });
+  it("never serves a sign-in token check from the cache", () => {
+    const verify = new Headers({ "X-KB-Verify": "1" });
+    expect(isOfflineRead("GET", "/api/v1/overview", "/", verify)).toBe(false);
+    expect(isOfflineRead("GET", "/api/v1/overview", "/", new Headers())).toBe(true);
+  });
   it("leaves api and health navigations to the network", () => {
     expect(leftToNetwork("/api/v1/x", "/")).toBe(true);
     expect(leftToNetwork("/healthz", "/")).toBe(true);

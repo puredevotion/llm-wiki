@@ -17,12 +17,22 @@ export function isCacheableAsset(response: Pick<Response, "status" | "headers">)
   return ASSET_TYPES.test((response.headers.get("Content-Type") ?? "").toLowerCase());
 }
 
+/** Request header marking a sign-in token check (see api.ts); never served from the cache. */
+export const VERIFY_HEADER = "X-KB-Verify";
+
 /** Paths (under the scope) whose GET responses are kept for offline reading. */
 export const OFFLINE_READ_PATHS: readonly string[] = ["api/v1/overview", "api/v1/tasks"];
 
 /** Whether a request is an offline-readable API read: a GET of overview or the tasks list. */
-export function isOfflineRead(method: string, pathname: string, scopePath: string): boolean {
+export function isOfflineRead(
+  method: string,
+  pathname: string,
+  scopePath: string,
+  headers?: Pick<Headers, "has">,
+): boolean {
   if (method.toUpperCase() !== "GET" || !pathname.startsWith(scopePath)) return false;
+  // A sign-in token check must reach the backend: the cache is keyed by URL, not by token.
+  if (headers?.has(VERIFY_HEADER) === true) return false;
   return OFFLINE_READ_PATHS.includes(pathname.slice(scopePath.length));
 }
 

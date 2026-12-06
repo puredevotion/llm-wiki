@@ -26,19 +26,19 @@ const COLUMN_X: Record<string, number> = {
 
 /** jsdom has no layout: give each column and card a box so the drop maths has something to read. */
 function layout(): () => void {
-  const spy = vi
-    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-    .mockImplementation(function (this: HTMLElement) {
-      const column = this.dataset["column"];
-      if (column !== undefined) return rect(COLUMN_X[column] ?? 0, 0, 280, 800);
-      if (this.dataset["card"] !== undefined) {
-        const parent = this.closest<HTMLElement>("[data-column]");
-        const siblings = [...(parent?.querySelectorAll("[data-card]") ?? [])];
-        const x = COLUMN_X[parent?.dataset["column"] ?? "inbox"] ?? 0;
-        return rect(x, 100 + siblings.indexOf(this) * 100, 280, 80);
-      }
-      return rect(0, 0, 0, 0);
-    });
+  const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const column = this.dataset["column"];
+    if (column !== undefined) return rect(COLUMN_X[column] ?? 0, 0, 280, 800);
+    if (this.dataset["card"] !== undefined) {
+      const parent = this.closest<HTMLElement>("[data-column]");
+      const siblings = [...(parent?.querySelectorAll("[data-card]") ?? [])];
+      const x = COLUMN_X[parent?.dataset["column"] ?? "inbox"] ?? 0;
+      return rect(x, 100 + siblings.indexOf(this) * 100, 280, 80);
+    }
+    return rect(0, 0, 0, 0);
+  });
   return () => spy.mockRestore();
 }
 

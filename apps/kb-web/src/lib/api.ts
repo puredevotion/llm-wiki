@@ -2,6 +2,7 @@
 // zod schemas of the shared contract. The fetch implementation is injected so the same client runs
 // against the real backend, a test double or the in-browser mock (src/mock).
 import { z } from "zod";
+import { VERIFY_HEADER } from "./swCache";
 import {
   activitySchema,
   actorSchema,
@@ -91,9 +92,10 @@ export function createApi(options: ApiOptions) {
     schema: z.ZodType<T>,
     body?: unknown,
     explicitToken?: string,
+    extraHeaders?: Record<string, string>,
   ): Promise<T> {
     const token = explicitToken ?? options.getToken();
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
     if (token) headers["Authorization"] = `Bearer ${token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let response: Response;
@@ -132,7 +134,7 @@ export function createApi(options: ApiOptions) {
     overview: (): Promise<Overview> => request("GET", "/overview", overviewSchema),
     /** Tries a token against GET /overview without storing it or signing anyone out on a 401. */
     check: (token: string): Promise<Overview> =>
-      request("GET", "/overview", overviewSchema, undefined, token),
+      request("GET", "/overview", overviewSchema, undefined, token, { [VERIFY_HEADER]: "1" }),
     tasks: (q: TaskQuery = {}): Promise<Task[]> =>
       request("GET", `/tasks${query({ ...q })}`, tasks),
     task: (id: string): Promise<Task> =>
@@ -161,15 +163,20 @@ export function createApi(options: ApiOptions) {
       request("GET", `/activity${query({ ...q })}`, list(activitySchema)),
     /**
      * Whether the token belongs to a human principal. There is no whoami route in the contract, so
-     * this probes GET /agents, which the backend restricts to human principals: 200 is human, 403
-     * is machine, anything else (network, 5xx, route missing) is unknown and treated as not human.
+     * this probes GET /agents: 200 is human; the human-only 403 ("human principal required") is
+     * machine; any other failure, including a capability 403 (a human without admin.agents:manage),
+     * is unknown, and the UI leaves decisions enabled because the backend is the real control.
      */
     async principal(): Promise<Principal> {
       try {
         await request("GET", "/agents", z.unknown());
         return "human";
       } catch (error) {
-        return error instanceof ApiError && error.status === 403 ? "machine" : "unknown";
+        return error instanceof ApiError &&
+          error.status === 403 &&
+          /human principal required/i.test(error.message)
+          ? "machine"
+          : "unknown";
       }
     },
   };

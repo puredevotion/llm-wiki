@@ -26,7 +26,8 @@ export function ApprovalsScreen(): React.JSX.Element {
   const approvals = useQuery(() => api.approvals(), [api]);
   const [busy, setBusy] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  const human = principal === "human";
+  // Only a confirmed machine token (or a pending probe) disables decisions; the backend decides.
+  const human = principal !== "machine" && principal !== "loading";
 
   async function decide(a: Approval, decision: "approve" | "deny"): Promise<void> {
     setBusy(a.id);
@@ -109,7 +110,7 @@ export function ApprovalsScreen(): React.JSX.Element {
 
   return (
     <Page title="Approvals" subtitle="Agent actions waiting for a human decision">
-      {!human && principal !== "loading" ? (
+      {principal === "machine" ? (
         <div className="kb-card" role="note">
           <Text color="warning">
             You are signed in with a non-human token, so decisions are disabled. Sign in with a

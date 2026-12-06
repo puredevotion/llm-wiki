@@ -32,7 +32,10 @@ export function buildApi(store: AuthStore, mock: boolean): Api {
     baseUrl: mock ? "" : (import.meta.env.VITE_API_BASE ?? ""),
     getToken: () => store.get().token,
     fetch: backend ? mockFetch(backend, 80) : (input, init) => fetch(input, init),
-    onUnauthorized: () => store.clear(),
+    onUnauthorized: () => {
+      store.clear();
+      void clearApiCache();
+    },
   });
 }
 
@@ -52,6 +55,12 @@ export function AppProvider({
   const client = useMemo(() => api ?? buildApi(store, mock), [api, store, mock]);
   const { token } = useAuth(store);
   const [principal, setPrincipal] = useState<Principal | "loading">("loading");
+
+  // With no token (first start, or an in-memory token lost on reload) nothing cached may outlive
+  // the principal that fetched it.
+  useEffect(() => {
+    if (token === undefined) void clearApiCache();
+  }, [token]);
 
   useEffect(() => {
     if (token === undefined) return;
