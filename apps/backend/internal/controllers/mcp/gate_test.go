@@ -30,11 +30,20 @@ func (c *countingActorRepo) Save(ctx context.Context, a *domain.Actor) error {
 }
 
 type gateEnv struct {
-	url     string
-	gate    *Gate
-	actors  *countingActorRepo
-	store   *memory.Store
-	limited string // token of agent with approve-tier identity writes
+	url      string
+	gate     *Gate
+	actors   *countingActorRepo
+	store    *memory.Store
+	limited  string // token of agent with approve-tier identity writes
+	operator string // token of agent with exact admin grants
+}
+
+func adminGrants() []domain.Grant {
+	var out []domain.Grant
+	for _, c := range policy.AdminCapabilities() {
+		out = append(out, domain.Grant{Pattern: c, Tier: domain.TierAllow})
+	}
+	return out
 }
 
 func newGateEnv(t *testing.T) *gateEnv {
@@ -53,7 +62,11 @@ func newGateEnv(t *testing.T) *gateEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, limited: token}
+	_, op, err := gate.Agents.Create(context.Background(), "operator", adminGrants())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &gateEnv{url: srv.URL, gate: gate, actors: actors, store: st, limited: token, operator: op}
 }
 
 func (e *gateEnv) connect(t *testing.T, token string) *mcpsdk.ClientSession {
@@ -125,6 +138,23 @@ func TestGateBootstrapAdminKeepsWorking(t *testing.T) {
 	}
 }
 
+// The bootstrap admin holds kb.* only; that wildcard must not reach the
+// admin namespace.
+func TestGateBootstrapAdminHasNoAdminCapabilities(t *testing.T) {
+	e := newGateEnv(t)
+	cs := e.connect(t, "boot-token")
+	for _, tool := range []string{"kb.audit_log", "kb.list_approvals", "kb.manage_agents"} {
+		res := call(t, cs, tool, map[string]any{"action": "list"})
+		if !res.IsError || !strings.Contains(text(res), "denied") {
+			t.Errorf("%s must be denied for kb.* holder: %s", tool, text(res))
+		}
+	}
+	res := call(t, cs, "kb.decide_approval", map[string]any{"approval_id": "x", "decision": "approve"})
+	if !res.IsError || !strings.Contains(text(res), "denied") {
+		t.Errorf("decide must be denied for kb.* holder: %s", text(res))
+	}
+}
+
 func TestGateDeniesWithoutGrant(t *testing.T) {
 	e := newGateEnv(t)
 	cs := e.connect(t, e.limited)
@@ -152,7 +182,7 @@ func TestGateDeniesWithoutGrant(t *testing.T) {
 func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 	e := newGateEnv(t)
 	limited := e.connect(t, e.limited)
-	admin := e.connect(t, "boot-token")
+	admin := e.connect(t, e.operator)
 
 	res := call(t, limited, "kb.manage_identity", createActorArgs)
 	if res.IsError {
@@ -197,7 +227,7 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 		t.Fatalf("executed %d times, want exactly once", e.actors.saves.Load())
 	}
 	a, _ := e.store.Approvals().FindByID(context.Background(), id)
-	if a.Status != domain.ApprovalApproved || a.ResultStatus != "ok" || a.DecidedBy != "admin" {
+	if a.Status != domain.ApprovalApproved || a.ResultStatus != "ok" || a.DecidedBy == "" {
 		t.Fatalf("approval: %+v", a)
 	}
 
@@ -221,7 +251,7 @@ func TestGateApprovalFlowExecutesExactlyOnce(t *testing.T) {
 
 func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 	e := newGateEnv(t)
-	limited, admin := e.connect(t, e.limited), e.connect(t, "boot-token")
+	limited, admin := e.connect(t, e.limited), e.connect(t, e.operator)
 	res := call(t, limited, "kb.manage_identity", createActorArgs)
 	id := res.StructuredContent.(map[string]any)["approval_id"].(string)
 	if r := call(t, admin, "kb.decide_approval", map[string]any{"approval_id": id, "decision": "deny"}); r.IsError {
@@ -234,7 +264,7 @@ func TestGateDenyDecisionNeverExecutes(t *testing.T) {
 
 func TestGateAdminCapabilityCannotBeQueued(t *testing.T) {
 	e := newGateEnv(t)
-	_, token, _ := e.gate.Agents.Create(context.Background(), "wannabe", []domain.Grant{{Pattern: "kb.audit:read", Tier: domain.TierApprove}})
+	_, token, _ := e.gate.Agents.Create(context.Background(), "wannabe", []domain.Grant{{Pattern: policy.CapAuditRead, Tier: domain.TierApprove}})
 	res := call(t, e.connect(t, token), "kb.audit_log", map[string]any{})
 	if !res.IsError || !strings.Contains(text(res), "cannot be queued") {
 		t.Fatalf("got %s", text(res))
@@ -243,7 +273,7 @@ func TestGateAdminCapabilityCannotBeQueued(t *testing.T) {
 
 func TestGateManageAgentsViaMCP(t *testing.T) {
 	e := newGateEnv(t)
-	admin := e.connect(t, "boot-token")
+	admin := e.connect(t, e.operator)
 	res := call(t, admin, "kb.manage_agents", map[string]any{"action": "create", "name": "ha-bot", "grants": []any{map[string]any{"pattern": "kb.search:read", "tier": "allow"}}})
 	if res.IsError {
 		t.Fatal(text(res))
@@ -338,7 +368,7 @@ func TestCapabilityFor(t *testing.T) {
 		{"kb.list_approvals", nil, policy.CapApprovalsRead},
 		{"kb.decide_approval", nil, policy.CapApprovalsDecide},
 		{"kb.audit_log", nil, policy.CapAuditRead},
-		{"kb.manage_agents", nil, policy.CapAgentsAdmin},
+		{"kb.manage_agents", nil, policy.CapAgentsManage},
 		{"evil.tool", nil, "unmapped.evil.tool"},
 	}
 	for _, c := range cases {

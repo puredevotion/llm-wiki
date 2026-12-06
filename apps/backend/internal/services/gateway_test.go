@@ -212,8 +212,13 @@ func TestAgentService(t *testing.T) {
 	if err != nil || boot == nil || boot.ID != BootstrapAgentID {
 		t.Fatalf("bootstrap: %+v %v", boot, err)
 	}
-	if d := policy.Evaluate(boot, "kb.audit:read", nil); d.Effect != policy.Allow {
+	if d := policy.Evaluate(boot, "kb.ingest:write", nil); d.Effect != policy.Allow {
 		t.Errorf("bootstrap admin must hold kb.* : %v", d)
+	}
+	for _, c := range policy.AdminCapabilities() {
+		if d := policy.Evaluate(boot, c, nil); d.Effect != policy.Deny {
+			t.Errorf("bootstrap admin must not hold %s: %v", c, d)
+		}
 	}
 	if d := policy.Evaluate(boot, "gmail.send", nil); d.Effect != policy.Deny {
 		t.Errorf("bootstrap admin must not hold connectors by default: %v", d)

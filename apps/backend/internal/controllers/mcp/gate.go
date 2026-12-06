@@ -93,20 +93,14 @@ func capabilityFor(tool string, args map[string]any) string {
 	case "kb.audit_log":
 		return policy.CapAuditRead
 	case "kb.manage_agents":
-		return policy.CapAgentsAdmin
+		return policy.CapAgentsManage
 	}
 	return "unmapped." + tool
 }
 
 // adminCapabilities cannot be parked for approval: the approver would be an
 // admin tool call itself.
-func isAdminCapability(c string) bool {
-	switch c {
-	case policy.CapApprovalsRead, policy.CapApprovalsDecide, policy.CapAuditRead, policy.CapAgentsAdmin:
-		return true
-	}
-	return false
-}
+func isAdminCapability(c string) bool { return policy.IsAdminCapability(c) }
 
 func toolError(msg string) *mcpsdk.CallToolResult {
 	return &mcpsdk.CallToolResult{IsError: true, Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: msg}}}

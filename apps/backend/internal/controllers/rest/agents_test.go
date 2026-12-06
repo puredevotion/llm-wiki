@@ -12,14 +12,17 @@ import (
 
 	"llm-wiki/apps/backend/internal/config"
 	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/policy"
 	"llm-wiki/apps/backend/internal/services"
 	"llm-wiki/apps/backend/internal/storage/memory"
 )
 
 type agentEnv struct {
-	h       http.Handler
-	gateway *services.GatewayService
-	limited string
+	h        http.Handler
+	gateway  *services.GatewayService
+	agents   *services.AgentService
+	limited  string
+	operator string
 }
 
 func newAgentEnv(t *testing.T) *agentEnv {
@@ -33,7 +36,15 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &agentEnv{h: s.Handler(), gateway: gw, limited: tok}
+	var admin []domain.Grant
+	for _, c := range policy.AdminCapabilities() {
+		admin = append(admin, domain.Grant{Pattern: c, Tier: domain.TierAllow})
+	}
+	_, optok, err := agents.Create(context.Background(), "operator", admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &agentEnv{h: s.Handler(), gateway: gw, agents: agents, limited: tok, operator: optok}
 }
 
 func (e *agentEnv) do(method, path, token, body string) *httptest.ResponseRecorder {
@@ -60,6 +71,10 @@ func TestAgentRoutesAuth(t *testing.T) {
 		if r := e.do(c.method, c.path, e.limited, `{}`); r.Code != http.StatusForbidden {
 			t.Errorf("%s %s without admin grant: %d", c.method, c.path, r.Code)
 		}
+		// kb.* (bootstrap admin) never reaches the admin namespace.
+		if r := e.do(c.method, c.path, "boot", `{}`); r.Code != http.StatusForbidden {
+			t.Errorf("%s %s with kb.* only: %d", c.method, c.path, r.Code)
+		}
 	}
 }
 
@@ -73,43 +88,50 @@ func TestApprovalsAndAuditREST(t *testing.T) {
 	}
 	_ = e.gateway.Record(ctx, &domain.AuditEntry{AgentID: "req", Tool: "kb.search", Decision: "allow", ResultStatus: "ok"})
 
-	r := e.do("GET", "/api/v1/approvals?status=pending&limit=5", "boot", "")
+	r := e.do("GET", "/api/v1/approvals?status=pending&limit=5", e.operator, "")
 	var list []domain.Approval
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].ID != a.ID {
 		t.Fatalf("list: %d %s", r.Code, r.Body)
 	}
-	r = e.do("GET", "/api/v1/audit?agent_id=req", "boot", "")
+	r = e.do("GET", "/api/v1/audit?agent_id=req", e.operator, "")
 	var entries []domain.AuditEntry
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &entries) != nil || len(entries) != 1 {
 		t.Fatalf("audit: %d %s", r.Code, r.Body)
 	}
-	if r := e.do("GET", "/api/v1/audit?agent_id=nobody", "boot", ""); strings.TrimSpace(r.Body.String()) != "[]" {
+	if r := e.do("GET", "/api/v1/audit?agent_id=nobody", e.operator, ""); strings.TrimSpace(r.Body.String()) != "[]" {
 		t.Errorf("empty audit must be []: %s", r.Body)
 	}
 
 	for _, body := range []string{``, `{`, `{"decision":"maybe"}`} {
-		if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "boot", body); r.Code != http.StatusBadRequest {
+		if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, body); r.Code != http.StatusBadRequest {
 			t.Errorf("body %q: %d", body, r.Code)
 		}
 	}
-	if r := e.do("POST", "/api/v1/approvals/missing/decision", "boot", `{"decision":"approve"}`); r.Code != http.StatusNotFound {
+	if r := e.do("POST", "/api/v1/approvals/missing/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusNotFound {
 		t.Errorf("missing: %d", r.Code)
 	}
-	r = e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "boot", `{"decision":"approve"}`)
+	r = e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`)
 	var got domain.Approval
-	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Status != domain.ApprovalApproved || got.DecidedBy != "admin" {
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Status != domain.ApprovalApproved || got.DecidedBy == "" {
 		t.Fatalf("approve: %d %s", r.Code, r.Body)
 	}
-	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "boot", `{"decision":"approve"}`); r.Code != http.StatusConflict {
+	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusConflict {
 		t.Errorf("re-decide must conflict: %d", r.Code)
 	}
 }
 
 func TestSelfApprovalForbiddenREST(t *testing.T) {
 	e := newAgentEnv(t)
-	// Park a request owned by the bootstrap admin itself.
-	a, _ := e.gateway.Park(context.Background(), &domain.Agent{ID: services.BootstrapAgentID}, "t", "c", nil)
-	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "boot", `{"decision":"approve"}`); r.Code != http.StatusForbidden {
+	agents, _ := e.agents.List(context.Background())
+	var self *domain.Agent
+	for _, a := range agents {
+		if a.Name == "operator" {
+			self = a
+		}
+	}
+	// Park a request owned by the deciding agent itself.
+	a, _ := e.gateway.Park(context.Background(), self, "t", "c", nil)
+	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", e.operator, `{"decision":"approve"}`); r.Code != http.StatusForbidden {
 		t.Errorf("self approval: %d", r.Code)
 	}
 }

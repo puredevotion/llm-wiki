@@ -74,6 +74,60 @@ func TestValidateGrants(t *testing.T) {
 	}
 }
 
+func TestAdminCapabilitiesLiveInAdminNamespace(t *testing.T) {
+	for _, c := range AdminCapabilities() {
+		if !IsAdminCapability(c) || c[:len(AdminNamespace)] != AdminNamespace {
+			t.Errorf("%s must be in the %s namespace", c, AdminNamespace)
+		}
+	}
+	if len(AdminCapabilities()) != 4 {
+		t.Fatalf("want 4 admin capabilities, got %v", AdminCapabilities())
+	}
+	if IsAdminCapability("kb.search:read") {
+		t.Error("kb capability is not admin")
+	}
+}
+
+// Wildcards never reach the admin namespace: only an exact grant does.
+func TestWildcardsNeverMatchAdminCapabilities(t *testing.T) {
+	for _, c := range AdminCapabilities() {
+		for _, p := range []string{"*", "kb.*", "*:read", "admin.*", "admin.*:*", "*.*", "admin.approvals:*", "?dmin.*", "admin.audit:rea?"} {
+			if d := Evaluate(agent(g(p, domain.TierAllow)), c, nil); d.Effect != Deny {
+				t.Errorf("pattern %q must not grant %s: %s", p, c, d.Reason)
+			}
+			if d := Evaluate(agent(g(p, domain.TierApprove)), c, nil); d.Effect != Deny {
+				t.Errorf("pattern %q (approve) must not reach %s: %s", p, c, d.Reason)
+			}
+		}
+		if d := Evaluate(agent(g(c, domain.TierAllow)), c, nil); d.Effect != Allow {
+			t.Errorf("exact grant must allow %s: %s", c, d.Reason)
+		}
+		if d := Evaluate(agent(g(c, domain.TierAllow), g("*", domain.TierDeny)), c, nil); d.Effect != Allow {
+			t.Errorf("a wildcard deny does not reach %s either: %s", c, d.Reason)
+		}
+		if d := Evaluate(agent(g(c, domain.TierAllow), g(c, domain.TierDeny)), c, nil); d.Effect != Deny {
+			t.Errorf("exact deny still wins for %s", c)
+		}
+	}
+	// The kb namespace still works with wildcards.
+	if d := Evaluate(agent(g("kb.*", domain.TierAllow)), "kb.search:read", nil); d.Effect != Allow {
+		t.Error("kb.* must still allow kb capabilities")
+	}
+}
+
+func TestValidatePatternRejectsAdminWildcards(t *testing.T) {
+	for _, bad := range []string{"admin.*", "admin.approvals:*", "admin.audit:rea?"} {
+		if err := ValidatePattern(bad); err == nil {
+			t.Errorf("%q must be rejected: admin grants are exact names", bad)
+		}
+	}
+	for _, c := range AdminCapabilities() {
+		if err := ValidatePattern(c); err != nil {
+			t.Errorf("%q must be valid: %v", c, err)
+		}
+	}
+}
+
 func TestEffectString(t *testing.T) {
 	if Allow.String() != "allow" || Approve.String() != "approve" || Deny.String() != "deny" {
 		t.Error("effect strings")
