@@ -1,0 +1,16 @@
+[
+  {
+    "ID": "admin",
+    "Kind": "agent",
+    "DisplayName": "admin",
+    "Metadata": null,
+    "CreatedAt": "2026-12-06T12:19:59Z"
+  },
+  {
+    "ID": "owner",
+    "Kind": "person",
+    "DisplayName": "owner",
+    "Metadata": null,
+    "CreatedAt": "2026-12-06T12:19:59Z"
+  }
+]
