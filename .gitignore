@@ -35,3 +35,4 @@ data/
 
 # Prebuilt liblbug is fetched by third_party/go-ladybug/download_lbug.sh
 third_party/go-ladybug/lib/
+.claude/worktrees/
