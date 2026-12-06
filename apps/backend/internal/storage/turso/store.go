@@ -348,15 +348,15 @@ func (r *timelineRepo) Save(ctx context.Context, e *domain.Event) error {
 		endsAt = &s
 	}
 
-	_, err := r.db.ExecContext(ctx,
-		"INSERT INTO events (id, kind, title, body, occurred_at, starts_at, ends_at, recorded_at, created_by, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, metadata_json=excluded.metadata_json",
+	_, err := r.q(ctx).ExecContext(ctx,
+		"INSERT INTO events (id, kind, title, body, occurred_at, starts_at, ends_at, recorded_at, created_by, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, occurred_at=excluded.occurred_at, starts_at=excluded.starts_at, ends_at=excluded.ends_at, metadata_json=excluded.metadata_json",
 		e.ID, string(e.Kind), e.Title, e.Body, occAt, startsAt, endsAt, e.RecordedAt.Format(time.RFC3339), nullable(e.CreatedBy), string(metadata),
 	)
 	return err
 }
 
 func (r *timelineRepo) FindByID(ctx context.Context, id string) (*domain.Event, error) {
-	row := r.db.QueryRowContext(ctx, "SELECT id, kind, title, body, occurred_at, starts_at, ends_at, recorded_at, created_by, metadata_json FROM events WHERE id = ?", id)
+	row := r.q(ctx).QueryRowContext(ctx, "SELECT id, kind, title, body, occurred_at, starts_at, ends_at, recorded_at, created_by, metadata_json FROM events WHERE id = ?", id)
 	var e domain.Event
 	var kind, recordedAt, metadata string
 	var occAt, sAt, eAt, eCreatedBy sql.NullString
