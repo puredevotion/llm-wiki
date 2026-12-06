@@ -16,6 +16,9 @@ import (
 // MCP endpoint and exposes the approval and audit REST endpoints.
 func (s *Server) WithAgents(agents *services.AgentService, gateway *services.GatewayService) *Server {
 	s.agents, s.gateway = agents, gateway
+	if agents != nil && gateway != nil {
+		gateway.SetAgentLookup(agents.Lookup)
+	}
 	return s
 }
 
@@ -83,7 +86,7 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request, agent *d
 		http.Error(w, "approval not found", http.StatusNotFound)
 	case errors.Is(err, services.ErrSelfApproval), errors.Is(err, services.ErrNotHuman):
 		http.Error(w, err.Error(), http.StatusForbidden)
-	case errors.Is(err, services.ErrNotPending):
+	case errors.Is(err, services.ErrNotPending), errors.Is(err, services.ErrRequesterNotAuthorized):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case err != nil:
 		s.logger.Error("failed to decide approval", "error", err)

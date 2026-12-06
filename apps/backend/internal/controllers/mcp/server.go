@@ -16,6 +16,7 @@ func NewHandler(cfg config.Config, logger *slog.Logger, ingestion *services.Inge
 		return requireBearer(cfg.AgentToken, handler)
 	}
 	// Approved calls run through an internal, ungated server instance.
+	o.gate.Gateway.SetAgentLookup(o.gate.Agents.Lookup)
 	o.gate.Gateway.SetExecutor(newExecutor(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc), cfg.AgentToken))
 	return requireAgent(o.gate.Agents, logger, handler)
 }

@@ -83,19 +83,19 @@ func TestAgentRoutesAuth(t *testing.T) {
 func TestApprovalsAndAuditREST(t *testing.T) {
 	e := newAgentEnv(t)
 	ctx := context.Background()
-	requester := &domain.Agent{ID: "req", Status: domain.AgentActive}
-	a, err := e.gateway.Park(ctx, requester, "kb.manage_identity", "kb.identity:write", json.RawMessage(`{"action":"x"}`))
+	requester, _ := e.agents.Authenticate(ctx, e.limited)
+	a, err := e.gateway.Park(ctx, requester, "kb.noop", "kb.search:read", json.RawMessage(`{"query":"x"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = e.gateway.Record(ctx, &domain.AuditEntry{AgentID: "req", Tool: "kb.search", Decision: "allow", ResultStatus: "ok"})
+	_ = e.gateway.Record(ctx, &domain.AuditEntry{AgentID: requester.ID, Tool: "kb.search", Decision: "allow", ResultStatus: "ok"})
 
 	r := e.do("GET", "/api/v1/approvals?status=pending&limit=5", e.operator, "")
 	var list []domain.Approval
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].ID != a.ID {
 		t.Fatalf("list: %d %s", r.Code, r.Body)
 	}
-	r = e.do("GET", "/api/v1/audit?agent_id=req", e.operator, "")
+	r = e.do("GET", "/api/v1/audit?agent_id="+requester.ID, e.operator, "")
 	var entries []domain.AuditEntry
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &entries) != nil || len(entries) != 1 {
 		t.Fatalf("audit: %d %s", r.Code, r.Body)
@@ -211,5 +211,20 @@ func TestAgentManagementREST(t *testing.T) {
 	}
 	if a, _ := e.agents.Authenticate(context.Background(), created.Token); a != nil {
 		t.Error("revoked token must not authenticate")
+	}
+}
+
+// A requester revoked after parking never gets its call run.
+func TestDecideRejectsRevokedRequesterREST(t *testing.T) {
+	e := newAgentEnv(t)
+	ctx := context.Background()
+	requester, _ := e.agents.Authenticate(ctx, e.limited)
+	a, _ := e.gateway.Park(ctx, requester, "kb.noop", "kb.search:read", json.RawMessage(`{"query":"x"}`))
+	owner, _ := e.agents.Authenticate(ctx, "owner")
+	if err := e.agents.Revoke(ctx, owner, requester.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`); r.Code != http.StatusConflict {
+		t.Errorf("revoked requester: %d %s", r.Code, r.Body)
 	}
 }

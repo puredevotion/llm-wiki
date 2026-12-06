@@ -61,7 +61,9 @@ func TestGatewayRepositoryErrors(t *testing.T) {
 	mk := func(f failApprovals) *GatewayService {
 		st := memory.NewStore()
 		f.Approvals = st.Approvals()
-		return NewGatewayService(f, st.Audit())
+		g := NewGatewayService(f, st.Audit())
+		g.SetAgentLookup(func(context.Context, string) (*domain.Agent, error) { return requester, nil })
+		return g
 	}
 	if _, err := mk(failApprovals{failCreate: true}).Park(ctx, requester, "t", "c", nil); err == nil {
 		t.Error("park create error")
@@ -74,6 +76,12 @@ func TestGatewayRepositoryErrors(t *testing.T) {
 	}
 	if _, err := mk(failApprovals{failFind: true}).Decide(ctx, admin, "x", true); err == nil {
 		t.Error("decide find error")
+	}
+	lookupFails := mk(failApprovals{})
+	lookupFails.SetAgentLookup(func(context.Context, string) (*domain.Agent, error) { return nil, errBoom })
+	pa, _ := lookupFails.Park(ctx, requester, "t", "c", nil)
+	if _, err := lookupFails.Decide(ctx, admin, pa.ID, true); !errors.Is(err, errBoom) {
+		t.Errorf("lookup error must surface: %v", err)
 	}
 	for _, f := range []failApprovals{{failDecide: true}, {failResult: true}} {
 		g := mk(f)

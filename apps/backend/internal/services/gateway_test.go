@@ -20,11 +20,15 @@ func newGateway(t *testing.T) (*GatewayService, *memory.Store, *time.Time) {
 	g := NewGatewayService(st.Approvals(), st.Audit())
 	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	g.now = func() time.Time { return clock }
+	// The requester still holds approve for everything it parks.
+	g.SetAgentLookup(func(_ context.Context, id string) (*domain.Agent, error) {
+		return &domain.Agent{ID: id, Status: domain.AgentActive, Grants: []domain.Grant{{Pattern: "*", Tier: domain.TierApprove}}}, nil
+	})
 	return g, st, &clock
 }
 
 var (
-	requester = &domain.Agent{ID: "req", Name: "req", Status: domain.AgentActive}
+	requester = &domain.Agent{ID: "req", Name: "req", Status: domain.AgentActive, Grants: []domain.Grant{{Pattern: "*", Tier: domain.TierApprove}}}
 	admin     = &domain.Agent{ID: "adm", Name: "adm", Status: domain.AgentActive, Kind: domain.AgentHuman}
 )
 

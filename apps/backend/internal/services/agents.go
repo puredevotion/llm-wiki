@@ -266,6 +266,20 @@ func canDelegate(creator *domain.Agent, g domain.Grant) bool {
 	return covered
 }
 
+// Lookup returns the current state of an agent by id, including the
+// bootstrap agents, or nil when unknown. Use it to re-check a principal.
+func (s *AgentService) Lookup(ctx context.Context, id string) (*domain.Agent, error) {
+	switch {
+	case id == BootstrapAgentID && s.bootstrapHash != "":
+		return s.bootstrapAgent(), nil
+	case id == HumanBootstrapID && s.humanHash != "":
+		return s.humanAgent(), nil
+	case reservedName(id):
+		return nil, nil
+	}
+	return s.repo.FindByID(ctx, id)
+}
+
 // List returns DB-managed agents plus the bootstrap agent.
 func (s *AgentService) List(ctx context.Context) ([]*domain.Agent, error) {
 	agents, err := s.repo.List(ctx)

@@ -23,7 +23,14 @@ var (
 	ErrNotPending       = errors.New("approval is not pending")
 	ErrSelfApproval     = errors.New("an agent cannot decide its own approval request")
 	ErrNotHuman         = errors.New("only a human principal may decide approvals")
+	// ErrRequesterNotAuthorized: at execution time the requesting agent is
+	// missing, revoked, or no longer holds the capability at approve or allow.
+	ErrRequesterNotAuthorized = errors.New("requesting agent is no longer authorized for this capability")
 )
+
+// AgentLookup reloads an agent (including bootstrap agents) by id; nil when
+// unknown.
+type AgentLookup func(ctx context.Context, id string) (*domain.Agent, error)
 
 // DefaultApprovalTTL is how long a parked call waits for a decision.
 const DefaultApprovalTTL = 24 * time.Hour
@@ -41,6 +48,36 @@ type GatewayService struct {
 
 	mu       sync.RWMutex
 	executor Executor
+	lookup   AgentLookup
+}
+
+// SetAgentLookup installs the function used to reload the requester before
+// an approved call runs. Without it approving fails closed.
+func (g *GatewayService) SetAgentLookup(l AgentLookup) {
+	g.mu.Lock()
+	g.lookup = l
+	g.mu.Unlock()
+}
+
+// requesterStillAuthorized reloads the requester and re-runs the policy.
+func (g *GatewayService) requesterStillAuthorized(ctx context.Context, a *domain.Approval) (string, error) {
+	g.mu.RLock()
+	lookup := g.lookup
+	g.mu.RUnlock()
+	if lookup == nil {
+		return "no agent lookup configured", nil
+	}
+	agent, err := lookup(ctx, a.AgentID)
+	if err != nil {
+		return "", err
+	}
+	if agent == nil {
+		return "requesting agent not found", nil
+	}
+	if d := policy.Evaluate(agent, a.Capability, nil); d.Effect == policy.Deny {
+		return d.Reason, nil
+	}
+	return "", nil
 }
 
 func NewGatewayService(approvals repositories.ApprovalRepository, audit repositories.AuditRepository) *GatewayService {
@@ -105,8 +142,17 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		return nil, ErrSelfApproval
 	}
 	status := domain.ApprovalDenied
+	var rejectReason string
 	if approve {
 		status = domain.ApprovalApproved
+		// The requester may have been revoked or lost the grant since the
+		// call was parked: re-check right before deciding to run it.
+		if rejectReason, err = g.requesterStillAuthorized(ctx, a); err != nil {
+			return nil, err
+		}
+		if rejectReason != "" {
+			status = domain.ApprovalDenied
+		}
 	}
 	won, err := g.approvals.Decide(ctx, id, status, decider.ID, g.now().UTC())
 	if err != nil {
@@ -114,6 +160,15 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 	}
 	if !won {
 		return nil, fmt.Errorf("%w (status %s)", ErrNotPending, a.Status)
+	}
+	if rejectReason != "" {
+		_ = g.approvals.SetResult(ctx, id, "rejected_policy")
+		hash, summary := SummarizeArgs(a.Args)
+		_ = g.Record(context.WithoutCancel(ctx), &domain.AuditEntry{
+			AgentID: a.AgentID, Tool: a.Tool, Capability: a.Capability, Decision: "denied",
+			ArgsHash: hash, ArgsSummary: summary, ResultStatus: "rejected_policy", RequestID: NewRequestID(), ApprovalID: id,
+		})
+		return nil, fmt.Errorf("%w: %s", ErrRequesterNotAuthorized, rejectReason)
 	}
 	if approve {
 		a, err = g.approvals.FindByID(ctx, id)
