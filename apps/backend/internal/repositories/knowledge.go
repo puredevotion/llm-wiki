@@ -52,6 +52,14 @@ type GraphRepository interface {
 	FetchGraph(ctx context.Context) (*domain.GraphData, error)
 }
 
+// GraphEdgeProps is implemented by graph adapters whose edges carry
+// properties (for example the role of a company in a news event). Callers
+// type-assert a GraphRepository and fall back to CreateRelationship.
+type GraphEdgeProps interface {
+	// CreateRelationshipWithProps MERGEs the edge and sets its properties.
+	CreateRelationshipWithProps(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string, props map[string]any) error
+}
+
 type OperationRepository interface {
 	Save(ctx context.Context, op *domain.Operation) error
 	FindByID(ctx context.Context, id string) (*domain.Operation, error)
