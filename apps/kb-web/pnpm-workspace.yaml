@@ -1,0 +1,5 @@
+# apps/kb-web is its own pnpm root: the repository has no JS workspace (apps/web uses npm).
+packages: []
+allowBuilds:
+  esbuild: true
+minimumReleaseAge: 1440
