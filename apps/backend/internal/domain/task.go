@@ -49,6 +49,7 @@ func (s TaskStatus) Valid() bool {
 var (
 	ErrInvalidInput     = errors.New("invalid input")
 	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("already exists")
 	ErrInvalidReference = errors.New("referenced project or actor does not exist")
 )
 

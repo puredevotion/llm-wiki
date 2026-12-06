@@ -86,6 +86,11 @@ func (s *ProjectService) Create(ctx context.Context, in NewProject) (*domain.Pro
 	if in.Metadata == nil {
 		in.Metadata = map[string]any{}
 	}
+	if existing, err := s.projects.FindByID(ctx, in.ID); err != nil {
+		return nil, fmt.Errorf("failed to check project: %w", err)
+	} else if existing != nil {
+		return nil, fmt.Errorf("%w: project %q", domain.ErrConflict, in.ID)
+	}
 	now := s.opts.now().UTC()
 	p := &domain.Project{ID: in.ID, Name: name, Status: in.Status, Description: in.Description, Metadata: in.Metadata, CreatedAt: now, UpdatedAt: now}
 	if err := s.projects.Save(ctx, p); err != nil {
@@ -249,6 +254,11 @@ func (s *TaskService) Create(ctx context.Context, in NewTask) (*domain.Task, err
 	if in.ID == "" {
 		in.ID = newEntityID("task")
 	}
+	if existing, err := s.tasks.FindByID(ctx, in.ID); err != nil {
+		return nil, fmt.Errorf("failed to check task: %w", err)
+	} else if existing != nil {
+		return nil, fmt.Errorf("%w: task %q", domain.ErrConflict, in.ID)
+	}
 	now := s.opts.now().UTC()
 	t := &domain.Task{ID: in.ID, Title: title, Notes: in.Notes, Status: in.Status, ProjectID: in.ProjectID,
 		AssigneeActorID: in.AssigneeActorID, WaitingOnActorID: in.WaitingOnActorID, Context: in.Context,
@@ -383,10 +393,12 @@ func (s *TaskService) Move(ctx context.Context, id string, status domain.TaskSta
 	if err != nil {
 		return nil, err
 	}
+	prev := *t
 	t.UpdatedAt = s.opts.now().UTC()
 	if err := s.place(ctx, t, status, position, false); err != nil {
 		return nil, err
 	}
+	s.syncGraph(ctx, &prev, t)
 	s.opts.publisher.PublishChange(ctx, ChangeEvent{Kind: "task", Op: "moved", ID: t.ID, At: t.UpdatedAt})
 	return t, nil
 }

@@ -19,11 +19,12 @@ var taskNow = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 // recGraph records graph writes; it fails on demand.
 type recGraph struct {
 	nodes map[string]string
+	props map[string]map[string]any
 	edges []string
 	fail  bool
 }
 
-func (g *recGraph) UpsertNode(_ context.Context, id, label string, _ map[string]any) error {
+func (g *recGraph) UpsertNode(_ context.Context, id, label string, props map[string]any) error {
 	if g.fail {
 		return fmt.Errorf("graph down")
 	}
@@ -31,6 +32,10 @@ func (g *recGraph) UpsertNode(_ context.Context, id, label string, _ map[string]
 		g.nodes = map[string]string{}
 	}
 	g.nodes[id] = label
+	if g.props == nil {
+		g.props = map[string]map[string]any{}
+	}
+	g.props[id] = props
 	return nil
 }
 
@@ -557,3 +562,46 @@ type fakeActors struct {
 func (f *fakeActors) FindByName(context.Context, string) (*domain.Actor, error) { return nil, nil }
 func (f *fakeActors) Save(context.Context, *domain.Actor) error                 { return nil }
 func (f *fakeActors) List(context.Context, int) ([]*domain.Actor, error)        { return f.list, f.err }
+
+func TestTaskCreateDuplicateIDConflicts(t *testing.T) {
+	e := newTaskEnv(t)
+	ctx := context.Background()
+	orig, err := e.tasks.Create(ctx, NewTask{ID: "task-1", Title: "Original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.tasks.Create(ctx, NewTask{ID: "task-1", Title: "Overwrite"}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("want ErrConflict, got %v", err)
+	}
+	got, _ := e.st.Tasks().FindByID(ctx, orig.ID)
+	if got == nil || got.Title != "Original" {
+		t.Fatalf("existing task was overwritten: %+v", got)
+	}
+}
+
+func TestProjectCreateDuplicateIDConflicts(t *testing.T) {
+	e := newTaskEnv(t)
+	ctx := context.Background()
+	if _, err := e.projects.Create(ctx, NewProject{ID: "p-1", Name: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.projects.Create(ctx, NewProject{ID: "p-1", Name: "Overwrite"}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("want ErrConflict, got %v", err)
+	}
+	got, _ := e.st.Projects().FindByID(ctx, "p-1")
+	if got == nil || got.Name != "Original" {
+		t.Fatalf("existing project was overwritten: %+v", got)
+	}
+}
+
+func TestTaskMoveSyncsGraphStatus(t *testing.T) {
+	e := newTaskEnv(t)
+	ctx := context.Background()
+	tk := e.task(t, NewTask{Title: "T", Status: domain.TaskNext})
+	if _, err := e.tasks.Move(ctx, tk.ID, domain.TaskDone, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.graph.props[tk.ID]["status"]; got != "done" {
+		t.Fatalf("graph status after move = %v, want done", got)
+	}
+}

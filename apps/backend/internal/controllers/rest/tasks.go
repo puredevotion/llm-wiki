@@ -51,6 +51,8 @@ func (s *Server) taskError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, domain.ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, domain.ErrConflict):
+		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		s.logger.Error("task api failed", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
