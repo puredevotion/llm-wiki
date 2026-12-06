@@ -30,6 +30,9 @@ func (s *Server) mcpOptions() []mcpcontroller.Option {
 	if s.projectSvc != nil && s.taskSvc != nil {
 		opts = append(opts, mcpcontroller.WithTasks(s.projectSvc, s.taskSvc))
 	}
+	if s.companySvc != nil && s.feedSvc != nil {
+		opts = append(opts, mcpcontroller.WithFeeds(s.companySvc, s.feedSvc))
+	}
 	if s.agents == nil || s.gateway == nil {
 		return opts
 	}

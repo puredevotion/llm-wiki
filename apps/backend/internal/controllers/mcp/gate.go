@@ -31,6 +31,9 @@ type options struct {
 	activity *services.ActivityService
 	projects *services.ProjectService
 	tasks    *services.TaskService
+
+	companies *services.CompanyService
+	feeds     *services.FeedImportService
 }
 
 // WithGate turns on per-agent authentication, policy, approvals and audit.
@@ -103,6 +106,13 @@ func capabilityFor(tool string, args map[string]any) string {
 		return "kb.tasks:write"
 	case "kb.list_tasks":
 		return "kb.tasks:read"
+	case "kb.import_feed":
+		return "kb.feeds:write"
+	case "kb.manage_company":
+		if a, _ := args["action"].(string); a == actionGet || a == actionList {
+			return "kb.companies:read"
+		}
+		return "kb.companies:write"
 	case "kb.manage_identity":
 		return "kb.identity:write"
 	case "kb.activity":

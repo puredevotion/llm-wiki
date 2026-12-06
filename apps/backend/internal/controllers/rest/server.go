@@ -34,6 +34,9 @@ type Server struct {
 	taskSvc     *services.TaskService
 	overviewSvc *services.OverviewService
 
+	companySvc *services.CompanyService
+	feedSvc    *services.FeedImportService
+
 	// webFS is the built web UI; nil means the bundle embedded in the binary.
 	webFS fs.FS
 }
@@ -318,6 +321,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/mcp", mcpcontroller.NewHandler(s.cfg, s.logger, s.ingestion, s.searchSvc, s.idSvc, s.timeSvc, s.mcpOptions()...))
 	s.registerAgentRoutes(mux)
 	s.registerTaskRoutes(mux)
+	s.registerFeedRoutes(mux)
 
 	// Every application route is behind the capability guard and audited;
 	// only the web UI (static files), /healthz and /mcp's own auth are open.

@@ -90,8 +90,10 @@ func newStack(t *testing.T) *stack {
 	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph(), taskEvents)
 	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gateway.CountPending)
 	searchSvc := services.NewSearchService(sqlStore.Zettels(), sqlStore.Vectors(), nil).WithIndex(sqlStore.SearchIndex())
+	companySvc := services.NewCompanyService(sqlStore.Companies(), sqlStore.EventLinks(), sqlStore.Timeline(), graphStore.Graph(), taskEvents)
+	feedSvc := services.NewFeedImportService(companySvc, projectSvc, sqlStore.Timeline(), sqlStore.EventLinks(), sqlStore.Operations(), graphStore.Graph(), taskEvents)
 	server := rest.NewServer(config.Config{AgentToken: "boot-token"}, logger, ingestion, searchSvc, nil, idSvc, timeSvc, services.NewGraphService(graphStore.Graph())).
-		WithAgents(agents, gateway).WithActivity(activitySvc).WithTasks(projectSvc, taskSvc, overviewSvc)
+		WithAgents(agents, gateway).WithActivity(activitySvc).WithTasks(projectSvc, taskSvc, overviewSvc).WithFeeds(companySvc, feedSvc)
 	srv := httptest.NewServer(server.Handler())
 	t.Cleanup(srv.Close)
 	owner, err := agents.Authenticate(ctx, "owner-token")
