@@ -165,9 +165,14 @@ func (r *zettelRepo) FindByID(ctx context.Context, id string) (*domain.Zettel, e
 }
 
 func (r *zettelRepo) SearchZettels(ctx context.Context, query string, limit int) ([]*domain.Zettel, error) {
+	// User text never reaches MATCH raw: it is tokenized and quoted first.
+	match := domain.FTSMatchOR(domain.ParseSearchTerms(query))
+	if match == "" {
+		return nil, nil
+	}
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT z.id, z.title, z.body, z.lifecycle, z.status, z.created_by, z.created_at, z.updated_at FROM zettels z JOIN zettels_fts f ON z.rowid = f.rowid WHERE zettels_fts MATCH ? LIMIT ?",
-		query, limit,
+		"SELECT z.id, z.title, z.body, z.lifecycle, z.status, z.created_by, z.created_at, z.updated_at FROM zettels z JOIN zettels_fts f ON z.rowid = f.rowid WHERE zettels_fts MATCH ? ORDER BY bm25(zettels_fts, 6.0, 1.0) LIMIT ?",
+		match, limit,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search zettels: %w", err)

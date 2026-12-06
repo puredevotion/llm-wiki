@@ -37,7 +37,7 @@ func mcpServerFactory(cfg config.Config, logger *slog.Logger, ingestion *service
 }
 
 const serverInstructions = `Personal knowledge base ("kb"). Pick the tool by intent:
-- Look something up, recall a decision, find notes: kb.search {query, limit?}.
+- Look something up, recall a decision, find notes: kb.search {query, limit?, kinds?}. Search is keyword-based (stemmed, prefix), not meaning-based; you supply the semantics: use short queries of 1-6 distinctive words, and when results are empty or thin re-query with synonyms and related terms, then merge and judge relevance from the scored snippets.
 - Save what was discussed or decided in this conversation: kb.ingest_summary {project, participants[], topics[], timestamp (RFC3339), summary, conclusions[]}. Write a self-contained summary; do not paste raw transcripts.
 - Record a dated thing (meeting, milestone, task, decision, log) or ask "what happened between X and Y": kb.manage_timeline (record_event / get_timeline / relate_event).
 - Add or link people, agents and teams: kb.manage_identity (create_actor / create_team / add_member / set_manager).

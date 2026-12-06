@@ -89,7 +89,8 @@ func newStack(t *testing.T) *stack {
 	projectSvc := services.NewProjectService(sqlStore.Projects(), graphStore.Graph(), taskEvents)
 	taskSvc := services.NewTaskService(sqlStore.Tasks(), graphStore.Graph(), taskEvents)
 	overviewSvc := services.NewOverviewService(sqlStore.Tasks(), sqlStore.Projects(), sqlStore.Actors(), gateway.CountPending)
-	server := rest.NewServer(config.Config{AgentToken: "boot-token"}, logger, ingestion, nil, nil, idSvc, timeSvc, services.NewGraphService(graphStore.Graph())).
+	searchSvc := services.NewSearchService(sqlStore.Zettels(), sqlStore.Vectors(), nil).WithIndex(sqlStore.SearchIndex())
+	server := rest.NewServer(config.Config{AgentToken: "boot-token"}, logger, ingestion, searchSvc, nil, idSvc, timeSvc, services.NewGraphService(graphStore.Graph())).
 		WithAgents(agents, gateway).WithActivity(activitySvc).WithTasks(projectSvc, taskSvc, overviewSvc)
 	srv := httptest.NewServer(server.Handler())
 	t.Cleanup(srv.Close)

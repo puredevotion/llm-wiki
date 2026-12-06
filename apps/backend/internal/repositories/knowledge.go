@@ -62,3 +62,9 @@ type VectorRepository interface {
 	Upsert(ctx context.Context, entityID, entityKind string, vector domain.Vector, model string) error
 	Search(ctx context.Context, entityKind string, vector domain.Vector, limit int) ([]string, error) // Returns entity IDs
 }
+
+// SearchIndex is the keyword index over zettels, topics, sources and events.
+// Results are already scored (0..1), sorted best first, and carry a snippet.
+type SearchIndex interface {
+	SearchAll(ctx context.Context, q domain.SearchQuery) ([]*domain.SearchResult, error)
+}
