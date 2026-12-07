@@ -164,6 +164,9 @@ func (s *AgentService) humanAgent() *domain.Agent {
 	for _, c := range policy.AdminCapabilities() {
 		grants = append(grants, domain.Grant{Pattern: c, Tier: domain.TierAllow})
 	}
+	// The owner may delegate WhatsApp capabilities (whatsapp.read, whatsapp.send), normally
+	// send at the approve tier.
+	grants = append(grants, domain.Grant{Pattern: "whatsapp.*", Tier: domain.TierAllow})
 	return &domain.Agent{
 		ID: HumanBootstrapID, Name: HumanBootstrapID, Kind: domain.AgentHuman, TokenHash: s.humanHash, Status: domain.AgentActive,
 		Grants: grants,
