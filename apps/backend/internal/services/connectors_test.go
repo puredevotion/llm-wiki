@@ -1,0 +1,253 @@
+package services
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/secretbox"
+)
+
+type memConnectors struct {
+	mu   sync.Mutex
+	rows map[string]*domain.Connector
+}
+
+func (m *memConnectors) Get(_ context.Context, k string) (*domain.Connector, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c, ok := m.rows[k]; ok {
+		cp := *c
+		return &cp, nil
+	}
+	return nil, nil
+}
+func (m *memConnectors) List(context.Context) ([]*domain.Connector, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*domain.Connector
+	for _, c := range m.rows {
+		cp := *c
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Kind < out[j].Kind })
+	return out, nil
+}
+func (m *memConnectors) Save(_ context.Context, c *domain.Connector) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *c
+	m.rows[c.Kind] = &cp
+	return nil
+}
+func (m *memConnectors) Delete(_ context.Context, k string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rows, k)
+	return nil
+}
+
+func newConnSvc(t *testing.T, withKey bool) (*ConnectorService, *memConnectors) {
+	t.Helper()
+	repo := &memConnectors{rows: map[string]*domain.Connector{}}
+	var box *secretbox.Box
+	if withKey {
+		box, _ = secretbox.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32)))
+	}
+	s := NewConnectorService(repo, box)
+	s.now = func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) }
+	return s, repo
+}
+
+func view(t *testing.T, s *ConnectorService, kind string) ConnectorView {
+	t.Helper()
+	list, err := s.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range list {
+		if v.Kind == kind {
+			return v
+		}
+	}
+	t.Fatalf("kind %s missing in list", kind)
+	return ConnectorView{}
+}
+
+func TestListCatalogueDefaults(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	list, _ := s.List(context.Background())
+	var kinds []string
+	for _, v := range list {
+		kinds = append(kinds, v.Kind)
+	}
+	if strings.Join(kinds, ",") != "gmail,gcalendar,homeassistant,whatsapp,signal" {
+		t.Fatalf("kinds = %v", kinds)
+	}
+	if v := view(t, s, "gmail"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 2 {
+		t.Errorf("gmail = %+v", v)
+	}
+	for _, k := range []string{"whatsapp", "signal"} {
+		if v := view(t, s, k); v.Status != "unavailable" || v.Updatable {
+			t.Errorf("%s = %+v", k, v)
+		}
+	}
+}
+
+func TestSetStoresSecretsSealedAndNeverReturnsThem(t *testing.T) {
+	s, repo := newConnSvc(t, true)
+	ctx := context.Background()
+	v, err := s.Set(ctx, "gmail", map[string]string{"user": " me@example.com ", "app_password": "hunter2-hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Config["user"] != "me@example.com" || v.Status != "configured" || len(v.ConfiguredSecrets) != 1 || v.ConfiguredSecrets[0] != "app_password" {
+		t.Fatalf("view = %+v", v)
+	}
+	if _, leaked := v.Config["app_password"]; leaked {
+		t.Error("secret in config")
+	}
+	row := repo.rows["gmail"]
+	if bytes.Contains(row.SecretsSealed, []byte("hunter2")) || len(row.SecretsSealed) == 0 {
+		t.Error("secret not sealed")
+	}
+	cfg, sec, err := s.Credentials(ctx, "gmail")
+	if err != nil || cfg["user"] != "me@example.com" || sec["app_password"] != "hunter2-hunter2" {
+		t.Fatalf("credentials = %v %v %v", cfg, sec, err)
+	}
+	// empty secret keeps the stored one
+	if _, err := s.Set(ctx, "gmail", map[string]string{"user": "other@example.com", "app_password": ""}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, sec, _ = s.Credentials(ctx, "gmail")
+	if cfg["user"] != "other@example.com" || sec["app_password"] != "hunter2-hunter2" {
+		t.Fatalf("after keep = %v %v", cfg, sec)
+	}
+}
+
+func TestSetValidation(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	ctx := context.Background()
+	if _, err := s.Set(ctx, "nope", nil); !errors.Is(err, ErrUnknownConnector) {
+		t.Errorf("unknown kind: %v", err)
+	}
+	if _, err := s.Set(ctx, "whatsapp", map[string]string{"x": "y"}); !errors.Is(err, ErrConnectorReadOnly) {
+		t.Errorf("read-only: %v", err)
+	}
+	if _, err := s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl"}); !errors.Is(err, ErrInvalidConnectorConfig) {
+		t.Errorf("missing required secret: %v", err)
+	}
+	if _, err := s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "p", "bogus": "x"}); !errors.Is(err, ErrInvalidConnectorConfig) {
+		t.Errorf("unknown field: %v", err)
+	}
+	if _, err := s.Set(ctx, "homeassistant", map[string]string{"url": "ftp://x", "token": "t"}); !errors.Is(err, ErrInvalidConnectorConfig) {
+		t.Errorf("bad url: %v", err)
+	}
+	if _, err := s.Set(ctx, "gcalendar", map[string]string{"calendar_id": "me@x.nl", "service_account_json": "not json"}); !errors.Is(err, ErrInvalidConnectorConfig) {
+		t.Errorf("bad service account json: %v", err)
+	}
+	noKey, _ := newConnSvc(t, false)
+	if _, err := noKey.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "p"}); !errors.Is(err, ErrSecretKeyMissing) {
+		t.Errorf("no key: %v", err)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	ctx := context.Background()
+	s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "p"})
+	if err := s.Delete(ctx, "gmail"); err != nil {
+		t.Fatal(err)
+	}
+	if v := view(t, s, "gmail"); v.Status != "not_configured" {
+		t.Errorf("after delete = %+v", v)
+	}
+	if err := s.Delete(ctx, "nope"); !errors.Is(err, ErrUnknownConnector) {
+		t.Errorf("unknown: %v", err)
+	}
+	if err := s.Delete(ctx, "signal"); !errors.Is(err, ErrConnectorReadOnly) {
+		t.Errorf("read-only: %v", err)
+	}
+}
+
+func TestTestRecordsStatusAndScrubsSecrets(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	ctx := context.Background()
+	s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "sekret-value"})
+	var got map[string]string
+	s.SetTester("gmail", func(_ context.Context, cfg, sec map[string]string) error {
+		got = sec
+		return nil
+	})
+	ok, msg, err := s.Test(ctx, "gmail")
+	if err != nil || !ok || got["app_password"] != "sekret-value" {
+		t.Fatalf("ok=%v msg=%q err=%v", ok, msg, err)
+	}
+	v := view(t, s, "gmail")
+	if v.Status != "ok" || v.LastCheckedAt == nil || v.LastError != "" {
+		t.Fatalf("view = %+v", v)
+	}
+	s.SetTester("gmail", func(context.Context, map[string]string, map[string]string) error {
+		return errors.New("login failed for sekret-value")
+	})
+	ok, msg, err = s.Test(ctx, "gmail")
+	if err != nil || ok || strings.Contains(msg, "sekret-value") || !strings.Contains(msg, "login failed") {
+		t.Fatalf("ok=%v msg=%q err=%v", ok, msg, err)
+	}
+	if v := view(t, s, "gmail"); v.Status != "error" || strings.Contains(v.LastError, "sekret-value") {
+		t.Fatalf("view = %+v", v)
+	}
+	// not configured and no tester
+	if _, _, err := s.Test(ctx, "gcalendar"); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("not configured: %v", err)
+	}
+	if _, _, err := s.Test(ctx, "whatsapp"); !errors.Is(err, ErrConnectorReadOnly) {
+		t.Errorf("read-only: %v", err)
+	}
+	if _, _, err := s.Test(ctx, "nope"); !errors.Is(err, ErrUnknownConnector) {
+		t.Errorf("unknown: %v", err)
+	}
+}
+
+func TestHomeAssistantFallsBackToEnvUntilOverridden(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	s.WithEnvHomeAssistant("http://192.168.178.221:8123", "env-token")
+	ctx := context.Background()
+	v := view(t, s, "homeassistant")
+	if v.Status != "configured" || v.Config["url"] != "http://192.168.178.221:8123" || len(v.ConfiguredSecrets) != 1 {
+		t.Fatalf("env view = %+v", v)
+	}
+	cfg, sec, err := s.Credentials(ctx, "homeassistant")
+	if err != nil || cfg["url"] == "" || sec["token"] != "env-token" {
+		t.Fatalf("credentials = %v %v %v", cfg, sec, err)
+	}
+	s.Set(ctx, "homeassistant", map[string]string{"url": "http://ha.local:8123", "token": "db-token"})
+	_, sec, _ = s.Credentials(ctx, "homeassistant")
+	if sec["token"] != "db-token" {
+		t.Errorf("db must override env, got %v", sec)
+	}
+	if _, _, err := s.Credentials(ctx, "gmail"); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("gmail credentials: %v", err)
+	}
+}
+
+func TestCredentialsFailOnWrongKey(t *testing.T) {
+	s, repo := newConnSvc(t, true)
+	ctx := context.Background()
+	s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "p"})
+	other, _ := secretbox.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32)))
+	s2 := NewConnectorService(repo, other)
+	if _, _, err := s2.Credentials(ctx, "gmail"); err == nil {
+		t.Error("wrong key accepted")
+	}
+	if v := view(t, s2, "gmail"); v.Status != "configured" {
+		t.Errorf("list must not need the key: %+v", v)
+	}
+}

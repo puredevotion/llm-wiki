@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"llm-wiki/apps/backend/internal/config"
+	"llm-wiki/apps/backend/internal/connectors"
 	"llm-wiki/apps/backend/internal/controllers/rest"
+	"llm-wiki/apps/backend/internal/secretbox"
 	"llm-wiki/apps/backend/internal/services"
 	"llm-wiki/apps/backend/internal/storage/activity"
 	"llm-wiki/apps/backend/internal/clients/embeddings"
@@ -125,11 +127,23 @@ func run() error {
 	// feed.imported go to the same outbox, in the same transaction).
 	companySvc := services.NewCompanyService(sqlStore.Companies(), sqlStore.EventLinks(), sqlStore.Timeline(), graphStore.Graph(), taskEvents)
 	feedSvc := services.NewFeedImportService(companySvc, projectSvc, sqlStore.Timeline(), sqlStore.EventLinks(), sqlStore.Operations(), graphStore.Graph(), taskEvents)
+	// Connected accounts. Secrets are sealed with KBASE_SECRET_KEY; without it they cannot be stored.
+	var secretBox *secretbox.Box
+	if cfg.SecretKey != "" {
+		if secretBox, err = secretbox.FromBase64(cfg.SecretKey); err != nil {
+			return fmt.Errorf("KBASE_SECRET_KEY: %w", err)
+		}
+	} else {
+		logger.Warn("KBASE_SECRET_KEY unset: connector secrets cannot be stored")
+	}
+	connectorSvc := services.NewConnectorService(sqlStore.Connectors(), secretBox).WithEnvHomeAssistant(cfg.HAURL, cfg.HAToken)
+	connectors.Register(connectorSvc)
 	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
 		WithAgents(agentSvc, gatewaySvc).
 		WithActivity(activitySvc).
 		WithTasks(projectSvc, taskSvc, overviewSvc).
-		WithFeeds(companySvc, feedSvc)
+		WithFeeds(companySvc, feedSvc).
+		WithConnectors(connectorSvc)
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})

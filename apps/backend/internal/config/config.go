@@ -28,6 +28,9 @@ type Config struct {
 	GraphMaxThreads      uint64
 	GraphMaxDBBytes      uint64
 
+	// SecretKey (KBASE_SECRET_KEY, base64, 32 bytes) seals connector secrets at rest.
+	SecretKey string
+
 	// Home Assistant (optional): base URL and long-lived access token.
 	HAURL   string
 	HAToken string
@@ -99,8 +102,9 @@ func FromEnv() Config {
 		GraphMaxThreads:      envUint("KBASE_GRAPH_MAX_THREADS", 2),
 		GraphMaxDBBytes:      envUint("KBASE_GRAPH_MAX_DB_MB", 2048) << 20,
 
-		HAURL:   os.Getenv("KBASE_HA_URL"),
-		HAToken: os.Getenv("KBASE_HA_TOKEN"),
+		SecretKey: os.Getenv("KBASE_SECRET_KEY"),
+		HAURL:     os.Getenv("KBASE_HA_URL"),
+		HAToken:   os.Getenv("KBASE_HA_TOKEN"),
 
 		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}

@@ -62,3 +62,15 @@ type SummaryPayload struct {
 	Summary      string    `json:"summary"`
 	Conclusions  []string  `json:"conclusions"`
 }
+
+// Connector is one connected external account. Secrets are stored sealed and
+// never leave the service layer in plain form.
+type Connector struct {
+	Kind          string
+	Config        map[string]string // non-secret settings
+	SecretsSealed []byte            // sealed JSON of the secret fields
+	Status        string            // configured, ok or error
+	LastCheckedAt *time.Time
+	LastError     string
+	UpdatedAt     time.Time
+}

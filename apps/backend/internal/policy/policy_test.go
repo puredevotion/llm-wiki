@@ -80,8 +80,8 @@ func TestAdminCapabilitiesLiveInAdminNamespace(t *testing.T) {
 			t.Errorf("%s must be in the %s namespace", c, AdminNamespace)
 		}
 	}
-	if len(AdminCapabilities()) != 5 {
-		t.Fatalf("want 5 admin capabilities, got %v", AdminCapabilities())
+	if len(AdminCapabilities()) != 6 {
+		t.Fatalf("want 6 admin capabilities, got %v", AdminCapabilities())
 	}
 	if IsAdminCapability("kb.search:read") {
 		t.Error("kb capability is not admin")

@@ -28,16 +28,17 @@ const AdminNamespace = "admin."
 
 // Capabilities that guard the gateway's own admin surface.
 const (
-	CapApprovalsRead   = "admin.approvals:read"
-	CapApprovalsDecide = "admin.approvals:decide"
-	CapAuditRead       = "admin.audit:read"
-	CapAgentsManage    = "admin.agents:manage"
-	CapActivityRead    = "admin.activity:read"
+	CapApprovalsRead    = "admin.approvals:read"
+	CapApprovalsDecide  = "admin.approvals:decide"
+	CapAuditRead        = "admin.audit:read"
+	CapAgentsManage     = "admin.agents:manage"
+	CapActivityRead     = "admin.activity:read"
+	CapConnectorsManage = "admin.connectors:manage"
 )
 
 // AdminCapabilities lists every admin capability.
 func AdminCapabilities() []string {
-	return []string{CapApprovalsRead, CapApprovalsDecide, CapAuditRead, CapAgentsManage, CapActivityRead}
+	return []string{CapApprovalsRead, CapApprovalsDecide, CapAuditRead, CapAgentsManage, CapActivityRead, CapConnectorsManage}
 }
 
 // IsAdminCapability reports whether c is in the admin namespace.
