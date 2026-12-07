@@ -99,26 +99,28 @@ function WhatsAppPairingPanel(): React.JSX.Element {
   );
 }
 
+function pngDataURL(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => resolve(String(reader.result)));
+    reader.addEventListener("error", () => reject(new Error("Could not read the pairing code")));
+    reader.readAsDataURL(new Blob([blob], { type: "image/png" }));
+  });
+}
+
 function SignalLinkPanel(): React.JSX.Element {
   const { api } = useApp();
   const [url, setUrl] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
-  // The object URL is released when it is replaced, hidden or the card unmounts.
-  useEffect(
-    () => () => {
-      if (url !== undefined) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
-
   async function load(): Promise<void> {
     setBusy(true);
     setError(undefined);
     try {
       const blob = await api.signalQR();
-      setUrl(URL.createObjectURL(blob));
+      // A data: URL, not an object URL: the page CSP allows img-src 'self' data: only.
+      setUrl(await pngDataURL(blob));
     } catch (e) {
       setUrl(undefined);
       setError(messageOf(e));

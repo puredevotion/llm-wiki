@@ -169,7 +169,7 @@ describe("Signal linking", () => {
     expect(within(card("Signal")).queryByRole("button", { name: "Link device" })).toBeNull();
   });
 
-  it("loads the PNG with the bearer token and revokes the object URL", async () => {
+  it("loads the PNG with the bearer token as a data: URL (the CSP allows data:, not blob:)", async () => {
     const view = renderWithSignal();
     await screen.findByRole("region", { name: "Signal" });
     const tokens: (string | undefined)[] = [];
@@ -180,10 +180,10 @@ describe("Signal linking", () => {
     };
     await user().click(within(card("Signal")).getByRole("button", { name: "Link device" }));
     const img = await within(card("Signal")).findByRole("img", { name: /Signal link QR/ });
-    expect(img).toHaveAttribute("src", "blob:qr-1");
+    expect(img.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(tokens).toEqual(["human-token"]);
     await user().click(within(card("Signal")).getByRole("button", { name: "Hide" }));
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:qr-1");
     expect(within(card("Signal")).queryByRole("img")).toBeNull();
   });
 
