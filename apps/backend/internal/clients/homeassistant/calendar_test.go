@@ -208,3 +208,26 @@ func TestUpdateAndDeleteCalendarEventOverWebsocket(t *testing.T) {
 		t.Error("no command seen")
 	}
 }
+
+// An all-day event that spans 24 hours across the DST fall-back day ends on the same local date;
+// Home Assistant rejects a zero-length all-day event, so the end date is the day after the start.
+func TestAllDayEventOnDSTFallBackDayEndsNextDay(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Amsterdam")
+	start := time.Date(2026, 10, 25, 0, 0, 0, 0, loc)
+	end := start.Add(24 * time.Hour) // 2026-10-25 23:00 local
+	f := &fakeCal{}
+	c := calClient(t, f)
+	if _, err := c.CreateCalendarEvent(context.Background(), "calendar.house_duties", NewCalendarEvent{Summary: "Clocks", AllDay: true, Start: start, End: end}); err != nil {
+		t.Fatal(err)
+	}
+	if f.created[0]["start_date"] != "2026-10-25" || f.created[0]["end_date"] != "2026-10-26" {
+		t.Errorf("create: %+v", f.created[0])
+	}
+	ws := &fakeWS{token: "s3cr3t"}
+	if err := wsClient(t, ws).UpdateCalendarEvent(context.Background(), "calendar.house_duties", "e1", NewCalendarEvent{Summary: "Clocks", AllDay: true, Start: start, End: end}); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := ws.Commands()[0]["event"].(map[string]any); ev["dtstart"] != "2026-10-25" || ev["dtend"] != "2026-10-26" {
+		t.Errorf("update: %+v", ev)
+	}
+}
