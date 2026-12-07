@@ -40,7 +40,7 @@ type WhatsAppInput struct {
 	Action string `json:"action" jsonschema:"status, messages or send"`
 	To     string `json:"to,omitempty" jsonschema:"send only: phone number with country code (for example +31612345678) or a WhatsApp JID"`
 	Text   string `json:"text,omitempty" jsonschema:"send only: message text (max 4096 characters)"`
-	Since  string `json:"since,omitempty" jsonschema:"messages only: only messages at or after this RFC3339 time"`
+	Since  string `json:"since,omitempty" jsonschema:"messages only: only messages the bridge received at or after this RFC3339 time (use the time of your last poll)"`
 	Chat   string `json:"chat,omitempty" jsonschema:"messages only: only this chat (phone number or JID)"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"messages only: maximum messages, newest kept (default 50, max 200)"`
 }
@@ -114,6 +114,8 @@ func whatsappError(err error) error {
 		return fmt.Errorf("whatsapp send rate limit reached, retry in %d seconds", int(rl.RetryAfter.Seconds())+1)
 	case errors.Is(err, whatsapp.ErrNotConnected):
 		return errors.New("whatsapp is not connected: the owner must pair the number first")
+	case errors.Is(err, whatsapp.ErrResponseTooLarge):
+		return errors.New("too many long messages for one response: use a smaller limit or a later since")
 	case errors.Is(err, whatsapp.ErrBadRequest):
 		return errors.New("the bridge rejected the request: check the recipient and text")
 	}

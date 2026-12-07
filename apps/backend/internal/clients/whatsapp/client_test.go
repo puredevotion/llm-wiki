@@ -200,3 +200,28 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("the request was re-sent to the redirect target %d times", collected)
 	}
 }
+
+// A response over the read limit is reported as such, not as a broken bridge.
+func TestMessagesResponseTooLarge(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		var msgs []Message
+		for i := 0; i < 25; i++ {
+			msgs = append(msgs, Message{ID: "m", Text: strings.Repeat("漢", 65536)})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"messages": msgs})
+	})
+	_, err := c.Messages(context.Background(), time.Time{}, "", 50)
+	if !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("want ErrResponseTooLarge, got %v", err)
+	}
+}
+
+func TestMessagesDecodesReceivedAndEdit(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"messages":[{"id":"n","chat":"c","sender":"s","time":"2026-12-07T10:00:00Z","received":"2026-12-07T10:05:00Z","text":"meet at 5","edit_of":"o"}]}`))
+	})
+	msgs, err := c.Messages(context.Background(), time.Time{}, "", 0)
+	if err != nil || len(msgs) != 1 || msgs[0].EditOf != "o" || !msgs[0].Received.Equal(time.Date(2026, 12, 7, 10, 5, 0, 0, time.UTC)) {
+		t.Fatalf("%+v %v", msgs, err)
+	}
+}

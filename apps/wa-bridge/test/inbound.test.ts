@@ -51,6 +51,30 @@ describe("toInbound", () => {
     expect(toInbound(msg({ message: { viewOnceMessageV2: { message: { conversation: "once" } } } }), "notify", NOW)?.text).toBe("once");
   });
 
+  it("returns an edit's new text, marked as an edit of the original message", () => {
+    const edit = msg({
+      key: { remoteJid: "31612345678@s.whatsapp.net", id: "N", fromMe: false },
+      message: { editedMessage: { message: { protocolMessage: { key: { id: "O" }, type: 14, editedMessage: { conversation: "meet at 5" } } } } },
+    });
+    expect(toInbound(edit, "notify", NOW)).toMatchObject({ id: "N", text: "meet at 5", editOf: "O" });
+    const extended = msg({
+      message: { protocolMessage: { key: { id: "O" }, type: 14, editedMessage: { extendedTextMessage: { text: "meet at 6" } } } },
+    });
+    expect(toInbound(extended, "notify", NOW)).toMatchObject({ text: "meet at 6", editOf: "O" });
+    // Other protocol messages (revoke, ...) are not text.
+    expect(toInbound(msg({ message: { protocolMessage: { key: { id: "O" }, type: 0 } } }), "notify", NOW)).toBeNull();
+  });
+
+  it("caps long texts at 4096 UTF-16 units and marks the cut", () => {
+    const long = toInbound(msg({ message: { conversation: "\u6f22".repeat(65536) } }), "notify", NOW);
+    expect(long?.text.endsWith(" [truncated]")).toBe(true);
+    expect(long?.text.length).toBe(4096 + " [truncated]".length);
+    // A surrogate pair is never split.
+    const emoji = toInbound(msg({ message: { conversation: "a" + "\u{1F600}".repeat(3000) } }), "notify", NOW);
+    expect(emoji?.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(toInbound(msg(), "notify", NOW)?.text).toBe("hello");
+  });
+
   it("uses now when a live message has no timestamp", () => {
     expect(toInbound(msg({ messageTimestamp: undefined }), "notify", NOW)?.timestamp).toBe(NOW);
   });

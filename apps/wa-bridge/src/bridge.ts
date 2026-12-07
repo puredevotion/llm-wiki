@@ -36,9 +36,13 @@ export interface StoredMessage {
   id: string;
   chat: string;
   sender: string;
-  /** RFC 3339 time. */
+  /** RFC 3339 time the message was sent. */
   time: string;
+  /** RFC 3339 time the bridge received it (bridge clock); `since` filters on this. */
+  received: string;
   text: string;
+  /** Set when this message edits an earlier one: the id of that message. */
+  edit_of?: string;
 }
 
 export interface MessageQuery {
@@ -181,7 +185,9 @@ export class Bridge {
     let out = this.buffer;
     if (q.sinceMs !== undefined) {
       const since = q.sinceMs;
-      out = out.filter((m) => Date.parse(m.time) >= since);
+      // On the receive time: a message from the offline queue can arrive after a poll with an
+      // older sent time, and must still be returned to an agent polling with since=<last poll>.
+      out = out.filter((m) => Date.parse(m.received) >= since);
     }
     if (q.chat) {
       const chat = toJid(q.chat);
@@ -256,7 +262,15 @@ export class Bridge {
       return;
     }
     this.seen.add(m.id);
-    this.buffer.push({ id: m.id, chat: m.chat, sender: m.sender, time: new Date(m.timestamp * 1000).toISOString(), text: m.text });
+    this.buffer.push({
+      id: m.id,
+      chat: m.chat,
+      sender: m.sender,
+      time: new Date(m.timestamp * 1000).toISOString(),
+      received: new Date(this.now()).toISOString(),
+      text: m.text,
+      ...(m.editOf ? { edit_of: m.editOf } : {}),
+    });
     while (this.buffer.length > this.opts.bufferSize) {
       const dropped = this.buffer.shift();
       if (dropped) {

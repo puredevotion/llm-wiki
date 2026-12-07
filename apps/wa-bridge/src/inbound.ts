@@ -64,8 +64,16 @@ export function toInbound(m: UpsertedMessageLike, type: "notify" | "append", now
     return null;
   }
   const addr = addressOf(m.key);
-  const content = normalizeMessageContent(m.message ?? undefined);
-  const text = content?.conversation ?? content?.extendedTextMessage?.text;
+  let content = normalizeMessageContent(m.message ?? undefined);
+  // An edit arrives as protocolMessage{type: MESSAGE_EDIT, key: original, editedMessage: new content}.
+  let editOf: string | undefined;
+  const proto = content?.protocolMessage;
+  if (proto && proto.type === MESSAGE_EDIT && proto.editedMessage) {
+    editOf = proto.key?.id ?? undefined;
+    content = normalizeMessageContent(proto.editedMessage);
+  }
+  const raw = content?.conversation ?? content?.extendedTextMessage?.text;
+  const text = raw ? capText(raw) : raw;
   if (m.key.fromMe || !addr || addr.chat === "status@broadcast" || !m.key.id || !text) {
     return null;
   }
@@ -79,5 +87,26 @@ export function toInbound(m: UpsertedMessageLike, type: "notify" | "append", now
     sender: addr.sender,
     timestamp: Number.isFinite(ts) && ts > 0 ? ts : nowSeconds,
     text,
+    ...(editOf ? { editOf } : {}),
   };
+}
+
+/** proto.Message.ProtocolMessage.Type.MESSAGE_EDIT */
+const MESSAGE_EDIT = 14;
+
+/** Inbound texts are capped like outbound ones (UTF-16 units, as WhatsApp counts). */
+export const MAX_INBOUND_TEXT = 4096;
+const TRUNCATED = " [truncated]";
+
+/** Caps untrusted text, never splitting a surrogate pair, and marks the cut. */
+function capText(text: string): string {
+  if (text.length <= MAX_INBOUND_TEXT) {
+    return text;
+  }
+  let end = MAX_INBOUND_TEXT;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end) + TRUNCATED;
 }

@@ -148,6 +148,10 @@ func (s *WhatsAppService) Messages(ctx context.Context, since time.Time, chat st
 	}
 	out := &WhatsAppInbox{Untrusted: true, Notice: WhatsAppUntrustedNotice, Messages: make([]WhatsAppMessage, 0, len(msgs))}
 	for _, m := range msgs {
+		// Capped here too (the bridge caps as well): untrusted text never floods the agent context.
+		if r := []rune(m.Text); len(r) > whatsappMaxText {
+			m.Text = string(r[:whatsappMaxText]) + " [truncated]"
+		}
 		out.Messages = append(out.Messages, WhatsAppMessage{Message: m, Untrusted: true})
 	}
 	return out, nil

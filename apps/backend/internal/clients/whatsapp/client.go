@@ -24,6 +24,8 @@ var (
 	ErrRateLimited  = errors.New("whatsapp bridge: send rate limit reached")
 	ErrBadRequest   = errors.New("whatsapp bridge: request rejected")
 	ErrBridge       = errors.New("whatsapp bridge: unexpected response")
+	// ErrResponseTooLarge: the response is over the read limit (too many long messages at once).
+	ErrResponseTooLarge = errors.New("whatsapp bridge: response too large")
 )
 
 // RateLimitError carries the bridge's Retry-After. It matches ErrRateLimited.
@@ -73,7 +75,11 @@ type Message struct {
 	Chat   string    `json:"chat"`
 	Sender string    `json:"sender"`
 	Time   time.Time `json:"time"`
-	Text   string    `json:"text"`
+	// Received is when the bridge got the message; since filters on it.
+	Received time.Time `json:"received,omitzero"`
+	Text     string    `json:"text"`
+	// EditOf is set when this message edits an earlier one: the id of that message.
+	EditOf string `json:"edit_of,omitempty"`
 }
 
 // noRedirects keeps every request on the configured bridge: a 3xx is returned as is and treated as
@@ -107,9 +113,12 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		return fmt.Errorf("whatsapp bridge: request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrBridge, err)
+	}
+	if len(raw) > maxBody {
+		return ErrResponseTooLarge
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:

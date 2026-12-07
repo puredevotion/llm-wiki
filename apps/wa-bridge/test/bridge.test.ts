@@ -198,10 +198,13 @@ describe("Bridge messages", () => {
   });
 
   it("filters by since and chat and limits", async () => {
-    const { sock, bridge } = setup({ buffer: 10 });
+    let now = 100_000;
+    const { sock, bridge } = setup({ buffer: 10, now: () => now });
     await bridge.start();
     sock.events.onMessage(msg({ id: "a", timestamp: 100, chat: "31612345678@s.whatsapp.net" }));
+    now = 200_000;
     sock.events.onMessage(msg({ id: "b", timestamp: 200, chat: "31699999999@s.whatsapp.net" }));
+    now = 300_000;
     sock.events.onMessage(msg({ id: "c", timestamp: 300, chat: "31612345678@s.whatsapp.net" }));
     expect(bridge.messages({ sinceMs: 200_000 }).map((m) => m.id)).toEqual(["b", "c"]);
     expect(bridge.messages({ chat: "31612345678@s.whatsapp.net" }).map((m) => m.id)).toEqual(["a", "c"]);
@@ -210,6 +213,28 @@ describe("Bridge messages", () => {
     expect(bridge.messages({ chat: "+31612345678" }).map((m) => m.id)).toEqual(["a", "c"]);
     expect(bridge.messages({ chat: "+31 6 1234-5678" }).map((m) => m.id)).toEqual(["a", "c"]);
     expect(bridge.messages({ limit: 1 }).map((m) => m.id)).toEqual(["c"]);
+  });
+
+  it("filters since on the time the bridge received a message, so late offline deliveries are not skipped", async () => {
+    const T0 = 1_800_000_000_000;
+    let now = T0;
+    const { sock, bridge } = setup({ buffer: 10, now: () => now });
+    await bridge.start();
+    sock.events.onMessage(msg({ id: "live", timestamp: T0 / 1000 }));
+    expect(bridge.messages({ sinceMs: T0 }).map((m) => m.id)).toEqual(["live"]);
+    // Sent 30 s before the last poll, delivered from the offline queue a minute after it.
+    now = T0 + 60_000;
+    sock.events.onMessage(msg({ id: "late", timestamp: (T0 - 30_000) / 1000 }));
+    const out = bridge.messages({ sinceMs: T0 + 1 });
+    expect(out.map((m) => m.id)).toEqual(["late"]);
+    expect(out[0]).toMatchObject({ time: new Date(T0 - 30_000).toISOString(), received: new Date(T0 + 60_000).toISOString() });
+  });
+
+  it("keeps the edit marker of an edited message", async () => {
+    const { sock, bridge } = setup({ buffer: 10 });
+    await bridge.start();
+    sock.events.onMessage(msg({ id: "n", text: "meet at 5", editOf: "o" }));
+    expect(bridge.messages({})[0]).toMatchObject({ id: "n", text: "meet at 5", edit_of: "o" });
   });
 
   it("rejects a chat filter that is not a number or JID", async () => {

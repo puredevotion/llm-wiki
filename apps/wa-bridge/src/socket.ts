@@ -10,6 +10,8 @@ export interface InboundMessage {
   /** Unix time in seconds. */
   timestamp: number;
   text: string;
+  /** Set when this message edits an earlier one: the id of that message. */
+  editOf?: string;
 }
 
 export interface CloseInfo {

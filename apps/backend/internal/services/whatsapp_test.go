@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"llm-wiki/apps/backend/internal/clients/whatsapp"
 )
@@ -202,5 +203,21 @@ func TestWhatsAppTextLimitCountsCharacters(t *testing.T) {
 	}
 	if err := s.Send(context.Background(), "31611111111", strings.Repeat("\U0001F600", 2049)); !errors.Is(err, ErrInvalidWhatsAppMessage) {
 		t.Fatalf("4098 UTF-16 units must be refused: %v", err)
+	}
+}
+
+// Inbound text from third parties is capped before it reaches the agent, as mail bodies are.
+func TestWhatsAppMessagesCapText(t *testing.T) {
+	s, b, _, _ := newWA(t)
+	b.msgs = []whatsapp.Message{{ID: "a", Text: strings.Repeat("漢", 60000)}, {ID: "b", Text: "short"}}
+	out, err := s.Messages(context.Background(), time.Time{}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Messages[0].Text; utf8.RuneCountInString(got) != 4096+len(" [truncated]") || !strings.HasSuffix(got, " [truncated]") {
+		t.Fatalf("not capped: %d runes", utf8.RuneCountInString(got))
+	}
+	if out.Messages[1].Text != "short" {
+		t.Fatalf("short text changed: %q", out.Messages[1].Text)
 	}
 }

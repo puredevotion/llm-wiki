@@ -13,11 +13,11 @@ afterEach(() => {
   server = undefined;
 });
 
-async function boot(max = 2) {
+async function boot(max = 2, now: () => number = Date.now) {
   const sock = new FakeSocket();
   const lines: string[] = [];
   const bridge = new Bridge({
-    socket: sock, sendPerMinute: max, bufferSize: 10, log: silentLog,
+    socket: sock, sendPerMinute: max, bufferSize: 10, log: silentLog, now,
     schedule: () => {},
     renderQr: async () => "data:image/png;base64,AAAA",
   });
@@ -112,8 +112,11 @@ describe("POST /send", () => {
 
 describe("GET /messages", () => {
   it("returns buffered messages with filters", async () => {
-    const { call, sock } = await boot();
+    // since filters on the bridge's receive time.
+    let now = 100_000;
+    const { call, sock } = await boot(2, () => now);
     sock.events.onMessage(msg({ id: "a", timestamp: 100, chat: "31612345678@s.whatsapp.net" }));
+    now = 200_000;
     sock.events.onMessage(msg({ id: "b", timestamp: 200, chat: "31699999999@s.whatsapp.net" }));
     const all = (await (await call("GET", "/messages")).json()) as { messages: { id: string }[] };
     expect(all.messages.map((m) => m.id)).toEqual(["a", "b"]);
