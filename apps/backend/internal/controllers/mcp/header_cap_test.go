@@ -35,7 +35,7 @@ func TestUntrustedHeaderFieldsAreCapped(t *testing.T) {
 	short("hit.from", hit["from"])
 	short("hit.subject", hit["subject"])
 	msg := structured(t, call(t, cs, "kb.mail", map[string]any{"action": "get", "uid": 1}))["message"].(map[string]any)
-	for _, f := range []string{"from", "to", "cc", "subject"} {
+	for _, f := range []string{"from", "to", "cc", "subject", "message_id"} {
 		short("message."+f, msg[f])
 	}
 	ev := structured(t, call(t, cs, "kb.calendar", map[string]any{"action": "list"}))["events"].([]any)[0].(map[string]any)

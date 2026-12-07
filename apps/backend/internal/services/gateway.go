@@ -402,7 +402,7 @@ func emitsToolCalled(e *domain.AuditEntry) bool {
 	if e.ResultStatus == "attempt" {
 		return false
 	}
-	return !(strings.HasSuffix(e.Capability, ":read") && e.ResultStatus == "ok")
+	return !(policy.IsReadCapability(e.Capability) && e.ResultStatus == "ok")
 }
 
 // Record appends an audit row, filling id and timestamp, and (with events

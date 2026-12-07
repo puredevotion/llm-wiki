@@ -136,7 +136,7 @@ func TestEffectString(t *testing.T) {
 
 func TestWorkspaceCapabilityAndFloor(t *testing.T) {
 	if WorkspaceCapability("kb.mail", "send") != CapGmailSend || WorkspaceCapability("kb.calendar", "delete") != CapCalendarDelete ||
-		WorkspaceCapability("kb.mail", "x") != "unmapped.kb.mail.x" {
+		WorkspaceCapability("kb.mail", "x") != "unmapped.kb.mail" {
 		t.Fatal("capability mapping")
 	}
 	allow := Decision{Effect: Allow}
@@ -163,6 +163,20 @@ func TestFloorLiftsOutboundMessagesToApprove(t *testing.T) {
 	for _, c := range []string{"signal.read", "whatsapp.read"} {
 		if Floor(allow, c, nil).Effect != Allow {
 			t.Errorf("%s must stay allow", c)
+		}
+	}
+}
+
+// Connector reads are reads too: the gate and the activity feed treat them like the ":read" class.
+func TestIsReadCapability(t *testing.T) {
+	for _, c := range []string{"kb.search:read", "admin.audit:read", CapGmailRead, CapCalendarRead, "signal.read", "whatsapp.read"} {
+		if !IsReadCapability(c) {
+			t.Errorf("%s must be a read", c)
+		}
+	}
+	for _, c := range []string{"kb.tasks:write", CapGmailSend, CapGmailDraft, CapCalendarWrite, "signal.send", "whatsapp.send", "unmapped.x.read", "x.read"} {
+		if IsReadCapability(c) {
+			t.Errorf("%s must not be a read", c)
 		}
 	}
 }

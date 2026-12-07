@@ -40,3 +40,19 @@ func TestDecideRateLimitedGoesBackToPending(t *testing.T) {
 		t.Fatalf("runs = %d", runs)
 	}
 }
+
+// Successful connector reads (polling messages, searching mail) stay out of the activity feed,
+// like every other ":read"; failed ones and sends are still events.
+func TestConnectorReadsDoNotEmitToolCalled(t *testing.T) {
+	for _, c := range []string{"whatsapp.read", "signal.read", "gmail.read", "calendar.read", "kb.search:read"} {
+		if emitsToolCalled(&domain.AuditEntry{Capability: c, ResultStatus: "ok", AgentID: "a"}) {
+			t.Errorf("%s ok must not emit", c)
+		}
+		if !emitsToolCalled(&domain.AuditEntry{Capability: c, ResultStatus: "error", AgentID: "a"}) {
+			t.Errorf("%s error must emit", c)
+		}
+	}
+	if !emitsToolCalled(&domain.AuditEntry{Capability: "whatsapp.send", ResultStatus: "ok", AgentID: "a"}) {
+		t.Error("sends must emit")
+	}
+}

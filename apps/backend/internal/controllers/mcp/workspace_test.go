@@ -55,7 +55,7 @@ func (f *fakeMail) Get(_ context.Context, _ string, uid uint32) (*mail.Message, 
 		return nil, f.getErr
 	}
 	if f.header != "" {
-		return &mail.Message{UID: uid, From: f.header, To: f.header, Cc: f.header, Subject: f.header, Body: f.body, Date: time.Unix(0, 0).UTC()}, nil
+		return &mail.Message{UID: uid, From: f.header, To: f.header, Cc: f.header, Subject: f.header, MessageID: f.header, Body: f.body, Date: time.Unix(0, 0).UTC()}, nil
 	}
 	return &mail.Message{UID: uid, From: "a@x.org", Subject: "hi", Body: f.body, Date: time.Unix(0, 0).UTC()}, nil
 }
@@ -542,10 +542,12 @@ func TestWorkspaceCapabilities(t *testing.T) {
 		{"kb.mail", "draft", "gmail.draft"}, {"kb.mail", "send", "gmail.send"},
 		{"kb.calendar", "list", "calendar.read"}, {"kb.calendar", "create", "calendar.write"},
 		{"kb.calendar", "update", "calendar.write"}, {"kb.calendar", "delete", "calendar.delete"},
-		{"kb.mail", "", "unmapped.kb.mail."},
+		{"kb.mail", "", "unmapped.kb.mail"},
+		{"kb.mail", strings.Repeat("x", 100000), "unmapped.kb.mail"},
+		{"kb.calendar", "nuke", "unmapped.kb.calendar"},
 	} {
 		if got := capabilityFor(c.tool, map[string]any{"action": c.action}); got != c.want {
-			t.Errorf("%s/%s: %s want %s", c.tool, c.action, got, c.want)
+			t.Errorf("%s/%.20s: %.80s want %s", c.tool, c.action, got, c.want)
 		}
 	}
 }

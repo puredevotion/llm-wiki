@@ -70,7 +70,8 @@ func WorkspaceCapability(tool, action string) string {
 	case "kb.calendar/delete":
 		return CapCalendarDelete
 	}
-	return "unmapped." + tool + "." + action
+	// The action is agent-controlled and unbounded: it never becomes part of the name.
+	return "unmapped." + tool
 }
 
 // Floor lifts an allow decision to approve for the actions that act on the
@@ -105,6 +106,22 @@ func AdminCapabilities() []string {
 
 // IsAdminCapability reports whether c is in the admin namespace.
 func IsAdminCapability(c string) bool { return strings.HasPrefix(c, AdminNamespace) }
+
+// Connector read capabilities, which predate the ":read" class naming.
+const (
+	CapSignalRead   = "signal.read"
+	CapWhatsAppRead = "whatsapp.read"
+)
+
+// IsReadCapability reports whether c only reads: the ":read" class or one of the connector
+// reads (gmail.read, calendar.read, signal.read, whatsapp.read).
+func IsReadCapability(c string) bool {
+	switch c {
+	case CapGmailRead, CapCalendarRead, CapSignalRead, CapWhatsAppRead:
+		return true
+	}
+	return strings.HasSuffix(c, ":read")
+}
 
 type Effect int
 

@@ -340,7 +340,7 @@ func mailHandler(w *Workspace, agentToken string) func(context.Context, *mcpsdk.
 			}
 			body, cut := truncate(m.Body, clampLimit(in.MaxChars, defaultBodyChar, maxBodyChar))
 			return nil, MailOutput{Status: "ok", Notice: untrustedNotice, Summary: fmt.Sprintf("read mail uid %d", m.UID),
-				Message: &MailMessage{UID: m.UID, From: capHeader(m.From), To: capHeader(m.To), Cc: capHeader(m.Cc), Subject: capHeader(m.Subject), MessageID: m.MessageID,
+				Message: &MailMessage{UID: m.UID, From: capHeader(m.From), To: capHeader(m.To), Cc: capHeader(m.Cc), Subject: capHeader(m.Subject), MessageID: capHeader(m.MessageID),
 					Date: m.Date.Format(time.RFC3339), Body: body, Truncated: cut}}, nil
 		case "draft":
 			uid, err := c.SaveDraft(ctx, out)

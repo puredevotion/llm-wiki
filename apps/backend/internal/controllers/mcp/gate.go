@@ -125,7 +125,7 @@ func capabilityFor(tool string, args map[string]any) string {
 		// The handler matches the raw action too: anything that is not exactly a
 		// read action takes the stricter capability (fail closed).
 		if a, _ := args["action"].(string); a == signalStatus || a == signalMessages {
-			return "signal.read"
+			return policy.CapSignalRead
 		}
 		return "signal.send"
 	case "kb.import_feed":
@@ -137,7 +137,7 @@ func capabilityFor(tool string, args map[string]any) string {
 		return "kb.companies:write"
 	case "kb.whatsapp":
 		if a, _ := args["action"].(string); a == waStatus || a == waMessages {
-			return "whatsapp.read"
+			return policy.CapWhatsAppRead
 		}
 		return "whatsapp.send" // send and anything unknown: the stricter capability
 	case "kb.manage_identity":
@@ -161,7 +161,7 @@ func isAdminCapability(c string) bool { return policy.IsAdminCapability(c) }
 
 // isReadCapability reports whether c is a read-only capability (":read"
 // class).
-func isReadCapability(c string) bool { return strings.HasSuffix(c, ":read") }
+func isReadCapability(c string) bool { return policy.IsReadCapability(c) }
 
 func toolError(msg string) *mcpsdk.CallToolResult {
 	return &mcpsdk.CallToolResult{IsError: true, Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: msg}}}
