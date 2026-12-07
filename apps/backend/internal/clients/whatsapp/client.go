@@ -162,11 +162,21 @@ func (c *Client) QR(ctx context.Context) (*QR, error) {
 	return &q, nil
 }
 
+// MessagePage is one batch of inbound messages. With since, the oldest matching messages come
+// first; More is true when the limit cut the batch, and NextSince is the since for the next page.
+// Without since the newest are kept and More says older ones were left out.
+type MessagePage struct {
+	Messages  []Message `json:"messages"`
+	More      bool      `json:"more"`
+	NextSince time.Time `json:"next_since,omitzero"`
+}
+
 // Messages returns buffered inbound messages, oldest first. Zero values mean no filter.
-func (c *Client) Messages(ctx context.Context, since time.Time, chat string, limit int) ([]Message, error) {
+func (c *Client) Messages(ctx context.Context, since time.Time, chat string, limit int) (*MessagePage, error) {
 	q := url.Values{}
 	if !since.IsZero() {
-		q.Set("since", since.UTC().Format(time.RFC3339))
+		// Sub-second precision: a NextSince passed back must not fall back to the whole second.
+		q.Set("since", since.UTC().Format(time.RFC3339Nano))
 	}
 	if chat != "" {
 		q.Set("chat", chat)
@@ -174,13 +184,11 @@ func (c *Client) Messages(ctx context.Context, since time.Time, chat string, lim
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))
 	}
-	var out struct {
-		Messages []Message `json:"messages"`
-	}
+	var out MessagePage
 	if err := c.do(ctx, http.MethodGet, "/messages", q, nil, &out); err != nil {
 		return nil, err
 	}
-	return out.Messages, nil
+	return &out, nil
 }
 
 // Send sends a text message to a phone number or WhatsApp JID.

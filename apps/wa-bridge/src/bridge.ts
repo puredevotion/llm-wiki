@@ -51,6 +51,17 @@ export interface MessageQuery {
   limit?: number;
 }
 
+/**
+ * One page of buffered messages. With since the oldest matching messages come first, and when
+ * more match than the limit `more` is true and `next_since` is the since for the next page. Without
+ * since the newest are kept and `more` says older ones were left out.
+ */
+export interface MessagePage {
+  messages: StoredMessage[];
+  more: boolean;
+  next_since?: string;
+}
+
 const MAX_TEXT = 4096;
 const JID_RE = /^\d{6,20}(-\d+)?@(s\.whatsapp\.net|g\.us|lid)$/;
 const BASE_DELAY_MS = 2000;
@@ -87,6 +98,8 @@ export class Bridge {
   private number: string | null = null;
   private currentQr: string | null = null;
   private buffer: StoredMessage[] = [];
+  /** Receive time of the newest buffered message: receive times are kept strictly increasing. */
+  private lastReceivedMs = 0;
   private seen = new Set<string>();
   private attempts = 0;
   private stopped = false;
@@ -182,6 +195,10 @@ export class Bridge {
   }
 
   messages(q: MessageQuery): StoredMessage[] {
+    return this.page(q).messages;
+  }
+
+  page(q: MessageQuery): MessagePage {
     let out = this.buffer;
     if (q.sinceMs !== undefined) {
       const since = q.sinceMs;
@@ -196,10 +213,19 @@ export class Bridge {
       }
       out = out.filter((m) => m.chat === chat);
     }
-    if (q.limit !== undefined && out.length > q.limit) {
-      out = out.slice(out.length - q.limit);
+    const more = q.limit !== undefined && out.length > q.limit;
+    let nextSince: string | undefined;
+    if (more && q.limit !== undefined) {
+      if (q.sinceMs !== undefined) {
+        // Paging forward: the oldest first, so nothing between two polls is skipped. Receive
+        // times are strictly increasing, so the next page starts one millisecond after this one.
+        out = out.slice(0, q.limit);
+        nextSince = new Date(Date.parse(out[out.length - 1]!.received) + 1).toISOString();
+      } else {
+        out = out.slice(out.length - q.limit);
+      }
     }
-    return out.map((m) => ({ ...m }));
+    return { messages: out.map((m) => ({ ...m })), more, ...(nextSince ? { next_since: nextSince } : {}) };
   }
 
   /** Unlinks the device, forgets the session and the buffered messages, and starts pairing again. */
@@ -257,6 +283,12 @@ export class Bridge {
     this.schedule(() => this.start(), delay);
   }
 
+  /** The bridge clock, but always after the previous message, so receive times page cleanly. */
+  private nextReceivedMs(): number {
+    this.lastReceivedMs = Math.max(this.now(), this.lastReceivedMs + 1);
+    return this.lastReceivedMs;
+  }
+
   private addMessage(m: InboundMessage): void {
     if (this.seen.has(m.id)) {
       return;
@@ -267,7 +299,7 @@ export class Bridge {
       chat: m.chat,
       sender: m.sender,
       time: new Date(m.timestamp * 1000).toISOString(),
-      received: new Date(this.now()).toISOString(),
+      received: new Date(this.nextReceivedMs()).toISOString(),
       text: m.text,
       ...(m.editOf ? { edit_of: m.editOf } : {}),
     });

@@ -16,6 +16,8 @@ type fakeBridge struct {
 	qr       *whatsapp.QR
 	qrErr    error
 	msgs     []whatsapp.Message
+	more     bool
+	next     time.Time
 	sent     []string
 	sendErr  error
 	gotSince time.Time
@@ -26,9 +28,9 @@ type fakeBridge struct {
 
 func (f *fakeBridge) Status(context.Context) (*whatsapp.Status, error) { return f.status, f.statErr }
 func (f *fakeBridge) QR(context.Context) (*whatsapp.QR, error)         { return f.qr, f.qrErr }
-func (f *fakeBridge) Messages(_ context.Context, since time.Time, chat string, limit int) ([]whatsapp.Message, error) {
+func (f *fakeBridge) Messages(_ context.Context, since time.Time, chat string, limit int) (*whatsapp.MessagePage, error) {
 	f.gotSince, f.gotChat, f.gotLimit = since, chat, limit
-	return f.msgs, nil
+	return &whatsapp.MessagePage{Messages: f.msgs, More: f.more, NextSince: f.next}, nil
 }
 func (f *fakeBridge) Send(_ context.Context, to, text string) error {
 	if f.sendErr != nil {
@@ -98,6 +100,12 @@ func TestWhatsAppMessagesAreFlaggedUntrusted(t *testing.T) {
 	}
 	if _, err := s.Messages(context.Background(), time.Time{}, "", 9999); err != nil || b.gotLimit != 200 {
 		t.Errorf("limit not capped: %d %v", b.gotLimit, err)
+	}
+	// A cut batch is reported with the since of the next page.
+	b.more, b.next = true, time.Unix(101, 0)
+	out, err = s.Messages(context.Background(), since, "", 1)
+	if err != nil || !out.More || !out.NextSince.Equal(time.Unix(101, 0)) {
+		t.Errorf("paging: %+v %v", out, err)
 	}
 }
 

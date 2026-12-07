@@ -44,8 +44,10 @@ written to you first; do not send bulk or repetitive text.
 3. On the secondary phone: WhatsApp, Settings, Linked devices, Link a device, scan the QR. The code
    rotates every ~20 seconds, so the view must poll.
 4. `state` turns `connected` and the connector's Test button reports ok. The session survives
-   restarts (volume). To unlink: `POST /logout` on the bridge, or remove the device on the phone;
-   the bridge then clears its session and shows a new QR.
+   restarts (volume). To unlink: remove the device on the phone (WhatsApp, Linked devices), or call
+   `POST /logout` on the bridge through `kubectl -n kbase port-forward deploy/wa-bridge 8787` with
+   the bridge token (the NetworkPolicy lets only the kbase pod reach the bridge, and kbase has no
+   logout route); the bridge then clears its session and shows a new QR.
 
 ## Bridge API (bearer token on every route; default bind 127.0.0.1)
 
@@ -54,7 +56,7 @@ written to you first; do not send bulk or repetitive text.
 | `GET /status` | `{"state":"disconnected"\|"qr"\|"connected","number":"316..."\|null}` |
 | `GET /qr` | `{"qr":"<string>","png":"data:image/png;base64,..."}` only while `state` is `qr`, else 404. `Cache-Control: no-store` |
 | `POST /send` `{"to","text"}` | `{"ok":true}`; 400 bad input, 409 not connected, 429 rate limited (`Retry-After`), 502 send failed |
-| `GET /messages?since=&chat=&limit=` | `{"messages":[{"id","chat","sender","time","text"}]}`, oldest first, bounded buffer (default 500, in memory); `since` is RFC 3339 or unix seconds, inclusive, so de-duplicate by `id` |
+| `GET /messages?since=&chat=&limit=` | `{"messages":[{"id","chat","sender","time","received","text","edit_of"?}],"more":bool,"next_since"?}`, oldest first, bounded buffer (default 500, in memory). `since` (RFC 3339 or unix seconds, inclusive) filters on `received`, the bridge's receive time (strictly increasing). With `since` the oldest `limit` messages are returned; `more` is true when more match and `next_since` is the `since` for the next page. Without `since` the newest `limit` are kept and `more` says older ones were left out |
 | `POST /logout` | unlinks the device, wipes the session and buffer, starts pairing again |
 
 Config (env): `WA_BRIDGE_TOKEN` (required, 24+ chars), `WA_BRIDGE_HOST` (default `127.0.0.1`; the

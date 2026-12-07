@@ -94,9 +94,9 @@ func TestMessages(t *testing.T) {
 		w.Write([]byte(`{"messages":[{"id":"a","chat":"316@s.whatsapp.net","sender":"316@s.whatsapp.net","time":"2026-12-01T10:00:01Z","text":"hoi"}]}`))
 	})
 	since := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	msgs, err := c.Messages(context.Background(), since, "316@s.whatsapp.net", 7)
-	if err != nil || len(msgs) != 1 || msgs[0].Text != "hoi" || msgs[0].Time.IsZero() {
-		t.Fatalf("msgs = %+v, %v", msgs, err)
+	page, err := c.Messages(context.Background(), since, "316@s.whatsapp.net", 7)
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "hoi" || page.Messages[0].Time.IsZero() || page.More {
+		t.Fatalf("page = %+v, %v", page, err)
 	}
 	// Zero values send no filters.
 	c2 := server(t, func(w http.ResponseWriter, r *http.Request) {
@@ -105,8 +105,23 @@ func TestMessages(t *testing.T) {
 		}
 		w.Write([]byte(`{"messages":[]}`))
 	})
-	if msgs, err := c2.Messages(context.Background(), time.Time{}, "", 0); err != nil || len(msgs) != 0 {
-		t.Fatalf("%v %v", msgs, err)
+	if page, err := c2.Messages(context.Background(), time.Time{}, "", 0); err != nil || len(page.Messages) != 0 {
+		t.Fatalf("%v %v", page, err)
+	}
+}
+
+// A page cut at the limit reports more and the next since, and since keeps its milliseconds so
+// that next_since can be passed back as is.
+func TestMessagesPaging(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("since"); got != "2026-12-01T10:00:00.001Z" {
+			t.Errorf("since = %q", got)
+		}
+		w.Write([]byte(`{"messages":[{"id":"a","chat":"c","sender":"s","time":"2026-12-01T10:00:01Z","text":"hoi"}],"more":true,"next_since":"2026-12-01T10:00:02.001Z"}`))
+	})
+	page, err := c.Messages(context.Background(), time.Date(2026, 12, 1, 10, 0, 0, int(time.Millisecond), time.UTC), "", 1)
+	if err != nil || !page.More || !page.NextSince.Equal(time.Date(2026, 12, 1, 10, 0, 2, int(time.Millisecond), time.UTC)) {
+		t.Fatalf("page = %+v, %v", page, err)
 	}
 }
 
@@ -220,8 +235,8 @@ func TestMessagesDecodesReceivedAndEdit(t *testing.T) {
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"messages":[{"id":"n","chat":"c","sender":"s","time":"2026-12-07T10:00:00Z","received":"2026-12-07T10:05:00Z","text":"meet at 5","edit_of":"o"}]}`))
 	})
-	msgs, err := c.Messages(context.Background(), time.Time{}, "", 0)
-	if err != nil || len(msgs) != 1 || msgs[0].EditOf != "o" || !msgs[0].Received.Equal(time.Date(2026, 12, 7, 10, 5, 0, 0, time.UTC)) {
-		t.Fatalf("%+v %v", msgs, err)
+	page, err := c.Messages(context.Background(), time.Time{}, "", 0)
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].EditOf != "o" || !page.Messages[0].Received.Equal(time.Date(2026, 12, 7, 10, 5, 0, 0, time.UTC)) {
+		t.Fatalf("%+v %v", page, err)
 	}
 }

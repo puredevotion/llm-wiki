@@ -128,6 +128,10 @@ describe("GET /messages", () => {
     expect(chat.messages.map((m) => m.id)).toEqual(["a"]);
     const plus = (await (await call("GET", `/messages?chat=${encodeURIComponent("+31612345678")}`)).json()) as { messages: { id: string }[] };
     expect(plus.messages.map((m) => m.id)).toEqual(["a"]);
+    const page = (await (await call("GET", "/messages?since=50&limit=1")).json()) as { messages: { id: string }[]; more: boolean; next_since?: string };
+    expect(page.messages.map((m) => m.id)).toEqual(["a"]);
+    expect(page.more).toBe(true);
+    expect(Date.parse(page.next_since as string)).toBe(100_001);
     expect((await call("GET", "/messages?chat=nope")).status).toBe(400);
     expect((await call("GET", "/messages?since=yesterday")).status).toBe(400);
     expect((await call("GET", "/messages?limit=0")).status).toBe(400);

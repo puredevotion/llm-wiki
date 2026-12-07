@@ -115,12 +115,12 @@ export function createServer(opts: ServerOptions): Server {
             throw new HttpError(400, `limit must be an integer between 1 and ${MAX_LIMIT}`);
           }
         }
-        const messages = bridge.messages({
+        const page = bridge.page({
           ...(sinceRaw ? { sinceMs: parseSince(sinceRaw) } : {}),
           ...(url.searchParams.get("chat") ? { chat: url.searchParams.get("chat") as string } : {}),
           limit,
         });
-        return json(res, 200, { messages });
+        return json(res, 200, page);
       }
       case "/send": {
         const body = await readJson(req);

@@ -230,6 +230,33 @@ describe("Bridge messages", () => {
     expect(out[0]).toMatchObject({ time: new Date(T0 - 30_000).toISOString(), received: new Date(T0 + 60_000).toISOString() });
   });
 
+  it("pages by since: the oldest messages first, with more and next_since, so none are skipped", async () => {
+    const T0 = 1_800_000_000_000;
+    const { sock, bridge } = setup({ buffer: 500, now: () => T0 }); // a burst in one millisecond
+    await bridge.start();
+    for (let i = 0; i < 120; i++) {
+      sock.events.onMessage(msg({ id: `m${i}`, timestamp: T0 / 1000 }));
+    }
+    const seen: string[] = [];
+    let since = T0;
+    for (let round = 0; round < 10; round++) {
+      const page = bridge.page({ sinceMs: since, limit: 50 });
+      seen.push(...page.messages.map((m) => m.id));
+      if (!page.more) {
+        expect(page.next_since).toBeUndefined();
+        break;
+      }
+      expect(page.next_since).toBeDefined();
+      since = Date.parse(page.next_since as string);
+    }
+    expect(seen).toEqual(Array.from({ length: 120 }, (_, i) => `m${i}`));
+    // Without since the newest are kept and the cut is reported.
+    const recent = bridge.page({ limit: 50 });
+    expect(recent.messages[0]?.id).toBe("m70");
+    expect(recent.more).toBe(true);
+    expect(bridge.page({ limit: 500 }).more).toBe(false);
+  });
+
   it("keeps the edit marker of an edited message", async () => {
     const { sock, bridge } = setup({ buffer: 10 });
     await bridge.start();

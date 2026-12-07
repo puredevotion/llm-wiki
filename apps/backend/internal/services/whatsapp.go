@@ -26,7 +26,7 @@ const (
 type WhatsAppBridge interface {
 	Status(ctx context.Context) (*whatsapp.Status, error)
 	QR(ctx context.Context) (*whatsapp.QR, error)
-	Messages(ctx context.Context, since time.Time, chat string, limit int) ([]whatsapp.Message, error)
+	Messages(ctx context.Context, since time.Time, chat string, limit int) (*whatsapp.MessagePage, error)
 	Send(ctx context.Context, to, text string) error
 }
 
@@ -46,6 +46,10 @@ type WhatsAppInbox struct {
 	Untrusted bool              `json:"untrusted"`
 	Notice    string            `json:"notice"`
 	Messages  []WhatsAppMessage `json:"messages"`
+	// More is true when the limit cut the batch; with since, NextSince is the since for the next
+	// page (poll again with it until More is false).
+	More      bool      `json:"more,omitempty"`
+	NextSince time.Time `json:"next_since,omitzero"`
 }
 
 // WhatsAppPairing is the state for the pairing screen. QR and PNG are set only while the
@@ -142,12 +146,13 @@ func (s *WhatsAppService) Messages(ctx context.Context, since time.Time, chat st
 	if err != nil {
 		return nil, err
 	}
-	msgs, err := b.Messages(ctx, since, chat, limit)
+	page, err := b.Messages(ctx, since, chat, limit)
 	if err != nil {
 		return nil, err
 	}
-	out := &WhatsAppInbox{Untrusted: true, Notice: WhatsAppUntrustedNotice, Messages: make([]WhatsAppMessage, 0, len(msgs))}
-	for _, m := range msgs {
+	out := &WhatsAppInbox{Untrusted: true, Notice: WhatsAppUntrustedNotice, Messages: make([]WhatsAppMessage, 0, len(page.Messages)),
+		More: page.More, NextSince: page.NextSince}
+	for _, m := range page.Messages {
 		// Capped here too (the bridge caps as well): untrusted text never floods the agent context.
 		if r := []rune(m.Text); len(r) > whatsappMaxText {
 			m.Text = string(r[:whatsappMaxText]) + " [truncated]"
