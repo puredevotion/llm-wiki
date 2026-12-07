@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +156,60 @@ func TestTimelineService(t *testing.T) {
 		err := svc.RelateEvent(ctx, "e1", "p1", "Project", "X")
 		if err == nil {
 			t.Error("expected graph relationship failure")
+		}
+	})
+}
+
+type deletingGraph struct{ *mockGraphRepo }
+
+func (g deletingGraph) DeleteRelationship(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string) error {
+	key := fmt.Sprintf("%s:%s:%s:%s:%s", fromID, fromLabel, toID, toLabel, relType)
+	kept := g.edges[:0]
+	for _, e := range g.edges {
+		if e != key {
+			kept = append(kept, e)
+		}
+	}
+	g.edges = kept
+	return nil
+}
+
+func TestUnrelateEvent(t *testing.T) {
+	ctx := context.Background()
+	events := &mockTimelineRepo{events: make(map[string]*domain.Event)}
+	ops := &mockOpRepo{ops: make(map[string]*domain.Operation)}
+
+	t.Run("removes the edge and logs the operation", func(t *testing.T) {
+		g := &mockGraphRepo{nodes: map[string]string{}}
+		svc := NewTimelineService(events, deletingGraph{g}, ops)
+		if err := svc.RelateEvent(ctx, "e1", "p1", "Project", "HAPPENED_DURING"); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.RelateEvent(ctx, "e1", "p1", "Project", "MENTIONED_IN"); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.UnrelateEvent(ctx, "e1", "p1", "Project", "HAPPENED_DURING"); err != nil {
+			t.Fatalf("UnrelateEvent: %v", err)
+		}
+		if len(g.edges) != 1 || g.edges[0] != "e1:Event:p1:Project:MENTIONED_IN" {
+			t.Fatalf("edges = %v, want only the MENTIONED_IN edge", g.edges)
+		}
+		var deleted bool
+		for _, op := range ops.ops {
+			if op.EntityKind == "event_relationship" && op.OperationType == "delete" {
+				deleted = true
+			}
+		}
+		if !deleted {
+			t.Error("expected a delete operation in the sync log")
+		}
+	})
+
+	t.Run("says so when the graph cannot delete edges", func(t *testing.T) {
+		svc := NewTimelineService(events, &mockGraphRepo{nodes: map[string]string{}}, ops)
+		err := svc.UnrelateEvent(ctx, "e1", "p1", "Project", "HAPPENED_DURING")
+		if err == nil || !strings.Contains(err.Error(), "not supported") {
+			t.Fatalf("err = %v, want a 'not supported' error", err)
 		}
 	})
 }

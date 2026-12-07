@@ -60,6 +60,14 @@ type GraphEdgeProps interface {
 	CreateRelationshipWithProps(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string, props map[string]any) error
 }
 
+// RelationshipDeleter is implemented by graph adapters that can remove an edge, so a wrong link
+// can be corrected. Callers type-assert a GraphRepository and report "not supported" otherwise.
+type RelationshipDeleter interface {
+	// DeleteRelationship removes the typed edge between two nodes. Removing an edge that is not
+	// there is not an error, so a retry is safe.
+	DeleteRelationship(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string) error
+}
+
 type OperationRepository interface {
 	Save(ctx context.Context, op *domain.Operation) error
 	FindByID(ctx context.Context, id string) (*domain.Operation, error)

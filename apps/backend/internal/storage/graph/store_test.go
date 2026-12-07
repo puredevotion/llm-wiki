@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/repositories"
 )
 
 func setupTestGraph(t *testing.T) (*Store, func()) {
@@ -163,5 +166,65 @@ func TestSystemConfigFromOptions(t *testing.T) {
 	}
 	if def.BufferPoolSize > 256<<20 {
 		t.Errorf("default buffer pool %d too large for a 4GB host", def.BufferPoolSize)
+	}
+}
+
+func linkTypes(t *testing.T, repo interface {
+	FetchGraph(context.Context) (*domain.GraphData, error)
+}, from, to string) []string {
+	t.Helper()
+	data, err := repo.FetchGraph(context.Background())
+	if err != nil {
+		t.Fatalf("FetchGraph: %v", err)
+	}
+	var types []string
+	for _, l := range data.Links {
+		if l.Source == from && l.Target == to {
+			types = append(types, l.Type)
+		}
+	}
+	return types
+}
+
+func TestEventMentionsProjectAndEdgeDelete(t *testing.T) {
+	store, cleanup := setupTestGraph(t)
+	defer cleanup()
+	repo := store.Graph()
+	ctx := context.Background()
+	if err := repo.UpsertNode(ctx, "e1", "Event", map[string]any{"title": "Kickoff", "kind": "milestone"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpsertNode(ctx, "pr1", "Project", map[string]any{"name": "Replatforming"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// MENTIONED_IN was documented as a valid relation but had no table, so the graph refused it.
+	if err := repo.CreateRelationship(ctx, "e1", "Event", "pr1", "Project", "MENTIONED_IN"); err != nil {
+		t.Fatalf("MENTIONED_IN Event->Project must be accepted: %v", err)
+	}
+	if got := linkTypes(t, repo, "e1", "pr1"); len(got) != 1 || got[0] != "MENTIONED_IN" {
+		t.Fatalf("links = %v, want [MENTIONED_IN]", got)
+	}
+
+	// A wrong HAPPENED_DURING edge next to it must be removable without touching the other one.
+	if err := repo.CreateRelationship(ctx, "e1", "Event", "pr1", "Project", "HAPPENED_DURING"); err != nil {
+		t.Fatal(err)
+	}
+	del, ok := repo.(repositories.RelationshipDeleter)
+	if !ok {
+		t.Fatal("graph repo must implement RelationshipDeleter")
+	}
+	if err := del.DeleteRelationship(ctx, "e1", "Event", "pr1", "Project", "HAPPENED_DURING"); err != nil {
+		t.Fatalf("DeleteRelationship: %v", err)
+	}
+	if got := linkTypes(t, repo, "e1", "pr1"); len(got) != 1 || got[0] != "MENTIONED_IN" {
+		t.Fatalf("after delete links = %v, want only [MENTIONED_IN]", got)
+	}
+	// Idempotent: deleting an edge that is not there is not an error.
+	if err := del.DeleteRelationship(ctx, "e1", "Event", "pr1", "Project", "HAPPENED_DURING"); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+	if err := del.DeleteRelationship(ctx, "e1", "Event; DROP", "pr1", "Project", "X"); err == nil {
+		t.Fatal("unsafe label must be rejected")
 	}
 }

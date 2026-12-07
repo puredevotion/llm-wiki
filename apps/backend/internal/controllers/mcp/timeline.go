@@ -13,12 +13,12 @@ import (
 
 type TimelineInput struct {
 	Token      string      `json:"token,omitempty" jsonschema:"optional agent api token; not needed when the request carries a Bearer header"`
-	Action     string      `json:"action" jsonschema:"record_event, get_timeline or relate_event"`
+	Action     string      `json:"action" jsonschema:"record_event, get_timeline, relate_event or unrelate_event"`
 	Event      *EventInput `json:"event,omitempty" jsonschema:"required for record_event: the event to record"`
 	StartsAt   string      `json:"starts_at,omitempty" jsonschema:"get_timeline only: RFC3339 start of the range"`
 	EndsAt     string      `json:"ends_at,omitempty" jsonschema:"get_timeline only: RFC3339 end of the range"`
 	Limit      int         `json:"limit,omitempty" jsonschema:"get_timeline only: maximum events to return"`
-	EventID    string      `json:"event_id,omitempty" jsonschema:"required for relate_event: ID of the event to link"`
+	EventID    string      `json:"event_id,omitempty" jsonschema:"required for relate_event and unrelate_event: ID of the event"`
 	TargetID   string      `json:"target_id,omitempty" jsonschema:"required for relate_event: ID of the entity to link to"`
 	TargetKind string      `json:"target_kind,omitempty" jsonschema:"required for relate_event: kind of the target, for example Person, Project, Event, Zettel"`
 	RelType    string      `json:"rel_type,omitempty" jsonschema:"required for relate_event: HAPPENED_DURING, INVOLVES, PRECEDES, FOLLOWS or MENTIONED_IN"`
@@ -81,7 +81,7 @@ func registerTimelineTools(server *mcpsdk.Server, logger *slog.Logger, timeSvc *
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_timeline",
 		Annotations: toolAnnotations("Manage timeline events", false),
-		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs, news). Actions: record_event (needs event), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type).",
+		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs, news). Actions: record_event (needs event), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type), unrelate_event (same fields; removes a wrong link).",
 	}, timelineToolHandler(logger, timeSvc, agentToken))
 }
 
@@ -128,6 +128,15 @@ func timelineToolHandler(logger *slog.Logger, timeSvc *services.TimelineService,
 				return nil, TimelineOutput{}, err
 			}
 			return &mcpsdk.CallToolResult{}, TimelineOutput{Status: "relationship_created"}, nil
+
+		case "unrelate_event":
+			if input.EventID == "" || input.TargetID == "" || input.TargetKind == "" || input.RelType == "" {
+				return nil, TimelineOutput{}, fmt.Errorf("event_id, target_id, target_kind and rel_type are required")
+			}
+			if err := timeSvc.UnrelateEvent(ctx, input.EventID, input.TargetID, input.TargetKind, input.RelType); err != nil {
+				return nil, TimelineOutput{}, err
+			}
+			return &mcpsdk.CallToolResult{}, TimelineOutput{Status: "relationship_removed"}, nil
 
 		default:
 			return nil, TimelineOutput{}, fmt.Errorf("unsupported action: %s", input.Action)

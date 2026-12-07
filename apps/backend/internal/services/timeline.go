@@ -88,7 +88,24 @@ func (s *TimelineService) RelateEvent(ctx context.Context, eventID, targetID, ta
 	return s.logRelOperation(ctx, eventID, targetID, targetLabel, relType)
 }
 
+// UnrelateEvent removes a link made with RelateEvent, so a wrong one can be corrected. It needs a
+// graph adapter that can delete edges and says so when it cannot.
+func (s *TimelineService) UnrelateEvent(ctx context.Context, eventID, targetID, targetLabel, relType string) error {
+	del, ok := s.graph.(repositories.RelationshipDeleter)
+	if !ok {
+		return fmt.Errorf("removing an event relationship is not supported by this graph store")
+	}
+	if err := del.DeleteRelationship(ctx, eventID, "Event", targetID, targetLabel, relType); err != nil {
+		return fmt.Errorf("failed to unrelate event: %w", err)
+	}
+	return s.logRelOperationAs(ctx, "delete", eventID, targetID, targetLabel, relType)
+}
+
 func (s *TimelineService) logRelOperation(ctx context.Context, eventID, targetID, targetLabel, relType string) error {
+	return s.logRelOperationAs(ctx, "create", eventID, targetID, targetLabel, relType)
+}
+
+func (s *TimelineService) logRelOperationAs(ctx context.Context, opType, eventID, targetID, targetLabel, relType string) error {
 	payload := map[string]string{
 		"event_id":     eventID,
 		"target_id":    targetID,
@@ -100,7 +117,7 @@ func (s *TimelineService) logRelOperation(ctx context.Context, eventID, targetID
 		ID:            fmt.Sprintf("op_evr_%d", time.Now().UnixNano()),
 		EntityKind:    "event_relationship",
 		EntityID:      fmt.Sprintf("%s:%s", eventID, targetID),
-		OperationType: "create",
+		OperationType: opType,
 		Payload:       pJSON,
 		Status:        domain.OperationApplied,
 		CreatedAt:     time.Now(),

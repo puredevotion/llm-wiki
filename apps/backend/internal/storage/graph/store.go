@@ -134,6 +134,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 		"ALTER TABLE INVOLVES ADD IF NOT EXISTS role STRING",
 		"ALTER TABLE `ON` ADD IF NOT EXISTS FROM Action TO Task",
 		"ALTER TABLE `ON` ADD IF NOT EXISTS FROM Action TO Company",
+		// MENTIONED_IN was documented as a valid relate_event type but never had a table, so the
+		// graph refused it. An event can mention a project, a company, a person, a topic, a zettel,
+		// a task or another event.
+		"CREATE REL TABLE IF NOT EXISTS MENTIONED_IN(FROM Event TO Project, FROM Event TO Company, FROM Event TO Person, FROM Event TO Topic, FROM Event TO Zettel, FROM Event TO Task, FROM Event TO Event)",
 	}
 
 	for _, q := range schemaQueries {
@@ -238,6 +242,27 @@ func (r *graphRepo) CreateRelationship(ctx context.Context, fromID, fromLabel, t
 	err = run(conn, query)
 	if err != nil {
 		return fmt.Errorf("failed to create relationship %s:%s -> %s:%s [%s]: %w", fromLabel, fromID, toLabel, toID, relType, err)
+	}
+	return nil
+}
+
+// DeleteRelationship removes one typed edge; an edge that is not there is not an error.
+func (r *graphRepo) DeleteRelationship(ctx context.Context, fromID, fromLabel, toID, toLabel, relType string) error {
+	for _, ident := range []string{fromLabel, toLabel, relType} {
+		if !identRe.MatchString(ident) {
+			return fmt.Errorf("invalid label or relationship type %q", ident)
+		}
+	}
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	conn, err := lb.OpenConnection(r.db)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	query := fmt.Sprintf("MATCH (a:%s {id: '%s'})-[r:`%s`]->(b:%s {id: '%s'}) DELETE r", fromLabel, cypherString(fromID), relType, toLabel, cypherString(toID))
+	if err := run(conn, query); err != nil {
+		return fmt.Errorf("failed to delete relationship %s:%s -> %s:%s [%s]: %w", fromLabel, fromID, toLabel, toID, relType, err)
 	}
 	return nil
 }
