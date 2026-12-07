@@ -113,3 +113,21 @@ func TestHumanBootstrapToken(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeAssistantConfig(t *testing.T) {
+	t.Setenv("KBASE_HA_URL", "")
+	t.Setenv("KBASE_HA_TOKEN", "")
+	cfg := FromEnv()
+	if cfg.HAConfigured() {
+		t.Error("must not be configured without env")
+	}
+	t.Setenv("KBASE_HA_URL", "http://192.168.178.221:8123")
+	if FromEnv().HAConfigured() {
+		t.Error("url without token must not count as configured")
+	}
+	t.Setenv("KBASE_HA_TOKEN", "tok")
+	cfg = FromEnv()
+	if !cfg.HAConfigured() || cfg.HAURL != "http://192.168.178.221:8123" || cfg.HAToken != "tok" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}

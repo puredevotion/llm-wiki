@@ -28,6 +28,10 @@ type Config struct {
 	GraphMaxThreads      uint64
 	GraphMaxDBBytes      uint64
 
+	// Home Assistant (optional): base URL and long-lived access token.
+	HAURL   string
+	HAToken string
+
 	// ProjectorInterval (KBASE_PROJECTOR_INTERVAL_MS) is how often the
 	// activity projector polls the domain-event outbox.
 	ProjectorInterval time.Duration
@@ -56,6 +60,11 @@ func (c Config) HumanBootstrapToken() string {
 		return ""
 	}
 	return c.HumanToken
+}
+
+// HAConfigured reports whether both the Home Assistant URL and token are set.
+func (c Config) HAConfigured() bool {
+	return c.HAURL != "" && c.HAToken != ""
 }
 
 func FromEnv() Config {
@@ -89,6 +98,9 @@ func FromEnv() Config {
 		GraphBufferPoolBytes: envUint("KBASE_GRAPH_BUFFER_MB", 128) << 20,
 		GraphMaxThreads:      envUint("KBASE_GRAPH_MAX_THREADS", 2),
 		GraphMaxDBBytes:      envUint("KBASE_GRAPH_MAX_DB_MB", 2048) << 20,
+
+		HAURL:   os.Getenv("KBASE_HA_URL"),
+		HAToken: os.Getenv("KBASE_HA_TOKEN"),
 
 		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}
