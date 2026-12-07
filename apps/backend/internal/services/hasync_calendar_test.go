@@ -363,3 +363,34 @@ func TestCalendarSkippedWithoutEventStore(t *testing.T) {
 	e.ha.cal[cal] = []homeassistant.CalendarEvent{{UID: "a", Summary: "X", Start: homeassistant.CalendarTime{Date: "2026-12-20"}, End: homeassistant.CalendarTime{Date: "2026-12-21"}}}
 	assertCounts(t, e.run(t), map[string]int{})
 }
+
+// An all-day kbase event is stored at some instant of its day, not necessarily HA's local
+// midnight. It still adopts the identical Home Assistant all-day event (same date and title)
+// instead of creating a duplicate.
+func TestAllDayEventAdoptsSameDateInHA(t *testing.T) {
+	e := newSyncEnv(t)
+	e.ha.cal[cal] = []homeassistant.CalendarEvent{{UID: "h1", Summary: "Holiday",
+		Start: homeassistant.CalendarTime{Date: "2026-12-20"}, End: homeassistant.CalendarTime{Date: "2026-12-21"}}}
+	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC) // 01:00 in Amsterdam
+	e.event(t, "evt1", "Holiday", day, map[string]any{"ha_calendar": cal, "all_day": true})
+	rep := e.run(t)
+	if rep.Counts["event.create_in_ha"] != 0 || rep.Counts["event.create_in_kb"] != 0 {
+		t.Fatalf("duplicated: %v", rep.Counts)
+	}
+	if sn := e.snap(t, domain.HASyncEvent, "evt1"); sn == nil || sn.HAUID != "h1" {
+		t.Fatalf("not linked: %+v", sn)
+	}
+	if len(e.ha.cal[cal]) != 1 {
+		t.Fatalf("HA: %+v", e.ha.cal[cal])
+	}
+	// A timed event is still matched on its exact start only.
+	e2 := newSyncEnv(t)
+	at := syncT0.Add(48 * time.Hour)
+	e2.ha.cal[cal] = []homeassistant.CalendarEvent{{UID: "h1", Summary: "Bins",
+		Start: homeassistant.CalendarTime{DateTime: at.Add(time.Hour).In(e2.ha.loc).Format(time.RFC3339)},
+		End:   homeassistant.CalendarTime{DateTime: at.Add(2 * time.Hour).In(e2.ha.loc).Format(time.RFC3339)}}}
+	e2.event(t, "evt1", "Bins", at, flagged())
+	if rep := e2.run(t); rep.Counts["event.create_in_ha"] != 1 {
+		t.Fatalf("timed: %v", rep.Counts)
+	}
+}

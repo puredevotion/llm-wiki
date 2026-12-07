@@ -245,9 +245,10 @@ func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, enti
 			ev, haOK = haByUID[uid]
 		}
 		if !haOK {
+			allDay := metaBool(e, "all_day")
 			for _, cand := range sortedEvents(haByUID) {
 				cs, _, err := cand.Times(loc)
-				if err == nil && !usedUID[cand.UID] && cs.Equal(start) && strings.EqualFold(strings.TrimSpace(cand.Summary), strings.TrimSpace(e.Title)) {
+				if err == nil && !usedUID[cand.UID] && sameStart(start, cs, allDay, cand.AllDay(), loc) && strings.EqualFold(strings.TrimSpace(cand.Summary), strings.TrimSpace(e.Title)) {
 					ev, haOK = cand, true
 					usedUID[cand.UID] = true
 					break
@@ -273,6 +274,16 @@ func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, enti
 		}
 		s.createEventFromHA(ctx, entity, loc, haByUID[uid], rep, now)
 	}
+}
+
+// sameStart reports whether a kbase event and a Home Assistant event start together: all-day
+// events on the same date in Home Assistant's time zone (a kbase all-day event may be stored at
+// any instant of its day), timed events at the same instant.
+func sameStart(kb, ha time.Time, kbAllDay, haAllDay bool, loc *time.Location) bool {
+	if kbAllDay && haAllDay {
+		return kb.In(loc).Format(time.DateOnly) == ha.In(loc).Format(time.DateOnly)
+	}
+	return kbAllDay == haAllDay && kb.Equal(ha)
 }
 
 // sortedEvents returns the events in uid order, so adoption is deterministic.
