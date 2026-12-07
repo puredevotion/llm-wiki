@@ -48,13 +48,16 @@ export interface MessageQuery {
 }
 
 const MAX_TEXT = 4096;
-const JID_RE = /^\d{6,20}(-\d+)?@(s\.whatsapp\.net|g\.us)$/;
+const JID_RE = /^\d{6,20}(-\d+)?@(s\.whatsapp\.net|g\.us|lid)$/;
 const BASE_DELAY_MS = 2000;
 const MAX_DELAY_MS = 60_000;
 
 const noopLog: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 
-/** Turns a phone number ("+31 6 1234-5678") or a JID into a JID, or null when it is neither. */
+/**
+ * Turns a phone number ("+31 6 1234-5678") or a JID (phone number, group or LID) into a JID, or
+ * null when it is neither.
+ */
 export function toJid(to: string): string | null {
   const t = to.trim();
   if (t.includes("@")) {
@@ -122,6 +125,9 @@ export class Bridge {
           this.state = "qr";
           this.currentQr = qr;
           this.number = null;
+          // A QR means the connection to WhatsApp works: a close after it expires is not a failure
+          // worth backing off for, or pairing would wait up to a minute between QR batches.
+          this.attempts = 0;
         },
         onOpen: (number) => {
           this.state = "connected";
@@ -174,7 +180,10 @@ export class Bridge {
       out = out.filter((m) => Date.parse(m.time) >= since);
     }
     if (q.chat) {
-      const chat = q.chat.includes("@") ? q.chat : `${q.chat}@s.whatsapp.net`;
+      const chat = toJid(q.chat);
+      if (chat === null) {
+        throw new BridgeError("bad_recipient", "chat must be a phone number or a WhatsApp JID");
+      }
       out = out.filter((m) => m.chat === chat);
     }
     if (q.limit !== undefined && out.length > q.limit) {
@@ -191,14 +200,19 @@ export class Bridge {
     } catch {
       this.log.warn("remote unlink failed; clearing local session anyway");
     }
-    await this.opts.socket.clearAuth();
-    this.state = "disconnected";
-    this.number = null;
-    this.currentQr = null;
-    this.buffer = [];
-    this.seen.clear();
-    this.restartPending = false;
-    this.scheduleRestart();
+    try {
+      await this.opts.socket.clearAuth();
+    } catch {
+      this.log.error("could not clear the local session");
+    } finally {
+      this.state = "disconnected";
+      this.number = null;
+      this.currentQr = null;
+      this.buffer = [];
+      this.seen.clear();
+      this.restartPending = false;
+      this.scheduleRestart();
+    }
   }
 
   private handleClose(loggedOut: boolean): void {
@@ -211,10 +225,13 @@ export class Bridge {
     if (loggedOut) {
       this.log.warn("whatsapp session was unlinked; starting a new pairing");
       this.restartPending = true;
-      void this.opts.socket.clearAuth().then(() => {
-        this.restartPending = false;
-        this.scheduleRestart();
-      });
+      void this.opts.socket
+        .clearAuth()
+        .catch(() => this.log.error("could not clear the local session"))
+        .finally(() => {
+          this.restartPending = false;
+          this.scheduleRestart();
+        });
       return;
     }
     this.scheduleRestart();

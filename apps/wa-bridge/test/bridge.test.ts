@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { Bridge, BridgeError } from "../src/bridge.js";
+import { Bridge, BridgeError, toJid } from "../src/bridge.js";
+import { addressOf } from "../src/inbound.js";
 import { FakeSocket, msg, silentLog } from "./helpers.js";
 
 function setup(opts: { max?: number; buffer?: number; now?: () => number } = {}) {
@@ -79,14 +80,25 @@ describe("Bridge state", () => {
     expect(timers[timers.length - 1]!.ms).toBe(2000);
   });
 
+  it("keeps the restart delay short while pairing: a QR means the connection works", async () => {
+    const { sock, bridge, timers } = setup();
+    await bridge.start();
+    for (let i = 0; i < 6; i++) {
+      sock.events.onQr(`qr${i}`);
+      sock.events.onClose({ loggedOut: false });
+      await timers[timers.length - 1]!.fn();
+    }
+    expect(timers.map((t) => t.ms)).toEqual([2000, 2000, 2000, 2000, 2000, 2000]);
+  });
+
   it("clears auth and restarts for a new QR after being logged out remotely", async () => {
     const { sock, bridge, timers } = setup();
     await bridge.start();
     sock.events.onOpen("316");
     sock.events.onClose({ loggedOut: true });
-    await vi.waitFor(() => expect(sock.authCleared).toBe(1));
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    expect(sock.authCleared).toBe(1);
     expect(bridge.status().state).toBe("disconnected");
-    expect(timers).toHaveLength(1);
   });
 
   it("retries when starting the socket fails", async () => {
@@ -188,13 +200,22 @@ describe("Bridge messages", () => {
   it("filters by since and chat and limits", async () => {
     const { sock, bridge } = setup({ buffer: 10 });
     await bridge.start();
-    sock.events.onMessage(msg({ id: "a", timestamp: 100, chat: "1@s.whatsapp.net" }));
-    sock.events.onMessage(msg({ id: "b", timestamp: 200, chat: "2@s.whatsapp.net" }));
-    sock.events.onMessage(msg({ id: "c", timestamp: 300, chat: "1@s.whatsapp.net" }));
+    sock.events.onMessage(msg({ id: "a", timestamp: 100, chat: "31612345678@s.whatsapp.net" }));
+    sock.events.onMessage(msg({ id: "b", timestamp: 200, chat: "31699999999@s.whatsapp.net" }));
+    sock.events.onMessage(msg({ id: "c", timestamp: 300, chat: "31612345678@s.whatsapp.net" }));
     expect(bridge.messages({ sinceMs: 200_000 }).map((m) => m.id)).toEqual(["b", "c"]);
-    expect(bridge.messages({ chat: "1@s.whatsapp.net" }).map((m) => m.id)).toEqual(["a", "c"]);
-    expect(bridge.messages({ chat: "1" }).map((m) => m.id)).toEqual(["a", "c"]);
+    expect(bridge.messages({ chat: "31612345678@s.whatsapp.net" }).map((m) => m.id)).toEqual(["a", "c"]);
+    expect(bridge.messages({ chat: "31612345678" }).map((m) => m.id)).toEqual(["a", "c"]);
+    // Every format the tool advertises matches.
+    expect(bridge.messages({ chat: "+31612345678" }).map((m) => m.id)).toEqual(["a", "c"]);
+    expect(bridge.messages({ chat: "+31 6 1234-5678" }).map((m) => m.id)).toEqual(["a", "c"]);
     expect(bridge.messages({ limit: 1 }).map((m) => m.id)).toEqual(["c"]);
+  });
+
+  it("rejects a chat filter that is not a number or JID", async () => {
+    const { bridge } = setup();
+    await bridge.start();
+    expect(() => bridge.messages({ chat: "nope" })).toThrow(BridgeError);
   });
 
   it("ignores duplicate ids", async () => {
@@ -203,6 +224,40 @@ describe("Bridge messages", () => {
     sock.events.onMessage(msg());
     sock.events.onMessage(msg());
     expect(bridge.messages({})).toHaveLength(1);
+  });
+});
+
+describe("Bridge LID addressing", () => {
+  it("accepts LID JIDs as recipients", () => {
+    expect(toJid("123456789012345@lid")).toBe("123456789012345@lid");
+    expect(toJid("x@lid")).toBeNull();
+  });
+
+  it("can reply to a chat it read that is addressed by LID", async () => {
+    const { sock, bridge } = setup({ buffer: 10 });
+    await bridge.start();
+    sock.events.onOpen("316");
+    sock.events.onMessage(msg({ id: "m1", chat: "123456789012345@lid", sender: "123456789012345@lid" }));
+    const [m] = bridge.messages({});
+    await bridge.send(m!.chat, "reply");
+    expect(sock.sent).toEqual([{ jid: "123456789012345@lid", text: "reply" }]);
+  });
+
+  it("prefers the phone-number JID Baileys gives next to a LID", () => {
+    expect(addressOf({ remoteJid: "123456789012345@lid", remoteJidAlt: "31612345678@s.whatsapp.net" })).toEqual({
+      chat: "31612345678@s.whatsapp.net",
+      sender: "31612345678@s.whatsapp.net",
+    });
+    expect(
+      addressOf({ remoteJid: "120363000000000000@g.us", participant: "123456789012345@lid", participantAlt: "31612345678:3@s.whatsapp.net" }),
+    ).toEqual({ chat: "120363000000000000@g.us", sender: "31612345678@s.whatsapp.net" });
+    // No phone number known: the LID stays, which can be replied to.
+    expect(addressOf({ remoteJid: "123456789012345@lid" })).toEqual({ chat: "123456789012345@lid", sender: "123456789012345@lid" });
+    expect(addressOf({ remoteJid: "31611111111@s.whatsapp.net" })).toEqual({
+      chat: "31611111111@s.whatsapp.net",
+      sender: "31611111111@s.whatsapp.net",
+    });
+    expect(addressOf({ remoteJid: null })).toBeNull();
   });
 });
 
@@ -218,6 +273,25 @@ describe("Bridge logout", () => {
     expect(bridge.status()).toEqual({ state: "disconnected", number: null });
     expect(bridge.messages({})).toHaveLength(0);
     expect(timers).toHaveLength(1);
+  });
+
+  it("resets and restarts even when clearing the local session fails", async () => {
+    const { sock, bridge, timers } = setup();
+    await bridge.start();
+    sock.events.onOpen("31600000000");
+    sock.clearAuthError = new Error("EACCES");
+    await bridge.logout();
+    expect(bridge.status()).toEqual({ state: "disconnected", number: null });
+    expect(timers).toHaveLength(1);
+  });
+
+  it("restarts after a remote logout even when clearing the session fails", async () => {
+    const { sock, bridge, timers } = setup();
+    await bridge.start();
+    sock.events.onOpen("316");
+    sock.clearAuthError = new Error("EACCES");
+    sock.events.onClose({ loggedOut: true });
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
   });
 
   it("still clears local auth when the remote unlink fails", async () => {

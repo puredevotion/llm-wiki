@@ -113,16 +113,19 @@ describe("POST /send", () => {
 describe("GET /messages", () => {
   it("returns buffered messages with filters", async () => {
     const { call, sock } = await boot();
-    sock.events.onMessage(msg({ id: "a", timestamp: 100, chat: "1@s.whatsapp.net" }));
-    sock.events.onMessage(msg({ id: "b", timestamp: 200, chat: "2@s.whatsapp.net" }));
+    sock.events.onMessage(msg({ id: "a", timestamp: 100, chat: "31612345678@s.whatsapp.net" }));
+    sock.events.onMessage(msg({ id: "b", timestamp: 200, chat: "31699999999@s.whatsapp.net" }));
     const all = (await (await call("GET", "/messages")).json()) as { messages: { id: string }[] };
     expect(all.messages.map((m) => m.id)).toEqual(["a", "b"]);
     const since = (await (await call("GET", `/messages?since=${encodeURIComponent(new Date(150_000).toISOString())}`)).json()) as { messages: { id: string }[] };
     expect(since.messages.map((m) => m.id)).toEqual(["b"]);
     const epoch = (await (await call("GET", "/messages?since=150")).json()) as { messages: { id: string }[] };
     expect(epoch.messages.map((m) => m.id)).toEqual(["b"]);
-    const chat = (await (await call("GET", "/messages?chat=1@s.whatsapp.net&limit=5")).json()) as { messages: { id: string }[] };
+    const chat = (await (await call("GET", "/messages?chat=31612345678@s.whatsapp.net&limit=5")).json()) as { messages: { id: string }[] };
     expect(chat.messages.map((m) => m.id)).toEqual(["a"]);
+    const plus = (await (await call("GET", `/messages?chat=${encodeURIComponent("+31612345678")}`)).json()) as { messages: { id: string }[] };
+    expect(plus.messages.map((m) => m.id)).toEqual(["a"]);
+    expect((await call("GET", "/messages?chat=nope")).status).toBe(400);
     expect((await call("GET", "/messages?since=yesterday")).status).toBe(400);
     expect((await call("GET", "/messages?limit=0")).status).toBe(400);
   });

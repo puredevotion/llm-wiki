@@ -10,6 +10,7 @@ export class FakeSocket implements WaSocket {
   sendError: Error | null = null;
   logoutError: Error | null = null;
   startError: Error | null = null;
+  clearAuthError: Error | null = null;
 
   async start(events: SocketEvents): Promise<void> {
     this.starts++;
@@ -35,6 +36,9 @@ export class FakeSocket implements WaSocket {
   }
   async clearAuth(): Promise<void> {
     this.authCleared++;
+    if (this.clearAuthError) {
+      throw this.clearAuthError;
+    }
   }
 }
 

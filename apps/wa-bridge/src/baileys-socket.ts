@@ -6,6 +6,7 @@ import makeWASocket, {
   type WASocket,
 } from "@whiskeysockets/baileys";
 import { pino } from "pino";
+import { addressOf } from "./inbound.js";
 import type { SocketEvents, WaSocket } from "./socket.js";
 
 /**
@@ -51,15 +52,15 @@ export class BaileysSocket implements WaSocket {
         return;
       }
       for (const m of messages) {
-        const chat = m.key.remoteJid;
+        const addr = addressOf(m.key);
         const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
-        if (m.key.fromMe || !chat || chat === "status@broadcast" || !m.key.id || !text) {
+        if (m.key.fromMe || !addr || addr.chat === "status@broadcast" || !m.key.id || !text) {
           continue;
         }
         events.onMessage({
           id: m.key.id,
-          chat,
-          sender: m.key.participant ?? chat,
+          chat: addr.chat,
+          sender: addr.sender,
           timestamp: Number(m.messageTimestamp ?? Math.floor(Date.now() / 1000)),
           text,
         });
