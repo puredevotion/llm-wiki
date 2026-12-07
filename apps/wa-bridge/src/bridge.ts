@@ -1,0 +1,246 @@
+import { RateLimiter } from "./rate-limiter.js";
+import type { InboundMessage, WaSocket } from "./socket.js";
+
+export type BridgeState = "disconnected" | "qr" | "connected";
+
+export type BridgeErrorCode = "bad_recipient" | "bad_text" | "not_connected" | "rate_limited" | "send_failed";
+
+export class BridgeError extends Error {
+  constructor(
+    readonly code: BridgeErrorCode,
+    message: string,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = "BridgeError";
+  }
+}
+
+export interface Logger {
+  info(msg: string, fields?: Record<string, unknown>): void;
+  warn(msg: string, fields?: Record<string, unknown>): void;
+  error(msg: string, fields?: Record<string, unknown>): void;
+}
+
+export interface BridgeOptions {
+  socket: WaSocket;
+  sendPerMinute: number;
+  bufferSize: number;
+  now?: () => number;
+  schedule?: (fn: () => void | Promise<void>, ms: number) => void;
+  renderQr?: (qr: string) => Promise<string>;
+  log?: Logger;
+}
+
+export interface StoredMessage {
+  id: string;
+  chat: string;
+  sender: string;
+  /** RFC 3339 time. */
+  time: string;
+  text: string;
+}
+
+export interface MessageQuery {
+  sinceMs?: number;
+  chat?: string;
+  limit?: number;
+}
+
+const MAX_TEXT = 4096;
+const JID_RE = /^\d{6,20}(-\d+)?@(s\.whatsapp\.net|g\.us)$/;
+const BASE_DELAY_MS = 2000;
+const MAX_DELAY_MS = 60_000;
+
+const noopLog: Logger = { info: () => {}, warn: () => {}, error: () => {} };
+
+/** Turns a phone number ("+31 6 1234-5678") or a JID into a JID, or null when it is neither. */
+export function toJid(to: string): string | null {
+  const t = to.trim();
+  if (t.includes("@")) {
+    return JID_RE.test(t) ? t : null;
+  }
+  const digits = t.replace(/[\s()+-]/g, "");
+  if (!/^\d{7,15}$/.test(digits)) {
+    return null;
+  }
+  return `${digits}@s.whatsapp.net`;
+}
+
+/**
+ * Connection state, the bounded inbound buffer and the outbound rate limit. It never
+ * logs message bodies or recipients.
+ */
+export class Bridge {
+  private state: BridgeState = "disconnected";
+  private number: string | null = null;
+  private currentQr: string | null = null;
+  private buffer: StoredMessage[] = [];
+  private seen = new Set<string>();
+  private attempts = 0;
+  private stopped = false;
+  private restartPending = false;
+  private readonly limiter: RateLimiter;
+  private readonly now: () => number;
+  private readonly schedule: (fn: () => void | Promise<void>, ms: number) => void;
+  private readonly renderQr: (qr: string) => Promise<string>;
+  private readonly log: Logger;
+
+  constructor(private readonly opts: BridgeOptions) {
+    this.now = opts.now ?? Date.now;
+    this.limiter = new RateLimiter(opts.sendPerMinute, 60_000, this.now);
+    this.schedule = opts.schedule ?? ((fn, ms) => void setTimeout(() => void fn(), ms).unref());
+    this.renderQr = opts.renderQr ?? (async () => Promise.reject(new Error("no renderer")));
+    this.log = opts.log ?? noopLog;
+  }
+
+  status(): { state: BridgeState; number: string | null } {
+    return { state: this.state, number: this.number };
+  }
+
+  /** The pairing QR, only while pairing. */
+  async qr(): Promise<{ qr: string; png: string | null } | null> {
+    if (this.state !== "qr" || this.currentQr === null) {
+      return null;
+    }
+    const qr = this.currentQr;
+    let png: string | null = null;
+    try {
+      png = await this.renderQr(qr);
+    } catch {
+      png = null;
+    }
+    return { qr, png };
+  }
+
+  async start(): Promise<void> {
+    this.stopped = false;
+    this.restartPending = false;
+    try {
+      await this.opts.socket.start({
+        onQr: (qr) => {
+          this.state = "qr";
+          this.currentQr = qr;
+          this.number = null;
+        },
+        onOpen: (number) => {
+          this.state = "connected";
+          this.number = number;
+          this.currentQr = null;
+          this.attempts = 0;
+          this.log.info("whatsapp connected");
+        },
+        onClose: (info) => this.handleClose(info.loggedOut),
+        onMessage: (m) => this.addMessage(m),
+      });
+    } catch {
+      this.log.error("whatsapp socket failed to start");
+      this.state = "disconnected";
+      this.scheduleRestart();
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    await this.opts.socket.stop();
+  }
+
+  async send(to: string, text: string): Promise<void> {
+    const jid = toJid(to);
+    if (jid === null) {
+      throw new BridgeError("bad_recipient", "to must be a phone number or a WhatsApp JID");
+    }
+    if (text.trim() === "" || text.length > MAX_TEXT) {
+      throw new BridgeError("bad_text", `text must be 1 to ${MAX_TEXT} characters`);
+    }
+    if (this.state !== "connected") {
+      throw new BridgeError("not_connected", "whatsapp is not connected");
+    }
+    if (!this.limiter.tryAcquire()) {
+      throw new BridgeError("rate_limited", "send rate limit reached", Math.ceil(this.limiter.retryAfterMs() / 1000));
+    }
+    try {
+      await this.opts.socket.sendText(jid, text);
+    } catch {
+      this.log.error("whatsapp send failed");
+      throw new BridgeError("send_failed", "message could not be sent");
+    }
+  }
+
+  messages(q: MessageQuery): StoredMessage[] {
+    let out = this.buffer;
+    if (q.sinceMs !== undefined) {
+      const since = q.sinceMs;
+      out = out.filter((m) => Date.parse(m.time) >= since);
+    }
+    if (q.chat) {
+      const chat = q.chat.includes("@") ? q.chat : `${q.chat}@s.whatsapp.net`;
+      out = out.filter((m) => m.chat === chat);
+    }
+    if (q.limit !== undefined && out.length > q.limit) {
+      out = out.slice(out.length - q.limit);
+    }
+    return out.map((m) => ({ ...m }));
+  }
+
+  /** Unlinks the device, forgets the session and the buffered messages, and starts pairing again. */
+  async logout(): Promise<void> {
+    this.restartPending = true; // the close event the unlink triggers must not schedule a second restart
+    try {
+      await this.opts.socket.logout();
+    } catch {
+      this.log.warn("remote unlink failed; clearing local session anyway");
+    }
+    await this.opts.socket.clearAuth();
+    this.state = "disconnected";
+    this.number = null;
+    this.currentQr = null;
+    this.buffer = [];
+    this.seen.clear();
+    this.restartPending = false;
+    this.scheduleRestart();
+  }
+
+  private handleClose(loggedOut: boolean): void {
+    this.state = "disconnected";
+    this.number = null;
+    this.currentQr = null;
+    if (this.stopped || this.restartPending) {
+      return;
+    }
+    if (loggedOut) {
+      this.log.warn("whatsapp session was unlinked; starting a new pairing");
+      this.restartPending = true;
+      void this.opts.socket.clearAuth().then(() => {
+        this.restartPending = false;
+        this.scheduleRestart();
+      });
+      return;
+    }
+    this.scheduleRestart();
+  }
+
+  private scheduleRestart(): void {
+    if (this.stopped || this.restartPending) {
+      return;
+    }
+    this.restartPending = true;
+    const delay = Math.min(BASE_DELAY_MS * 2 ** this.attempts, MAX_DELAY_MS);
+    this.attempts++;
+    this.schedule(() => this.start(), delay);
+  }
+
+  private addMessage(m: InboundMessage): void {
+    if (this.seen.has(m.id)) {
+      return;
+    }
+    this.seen.add(m.id);
+    this.buffer.push({ id: m.id, chat: m.chat, sender: m.sender, time: new Date(m.timestamp * 1000).toISOString(), text: m.text });
+    while (this.buffer.length > this.opts.bufferSize) {
+      const dropped = this.buffer.shift();
+      if (dropped) {
+        this.seen.delete(dropped.id);
+      }
+    }
+  }
+}
