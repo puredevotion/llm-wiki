@@ -232,3 +232,25 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("the request was re-sent to the redirect target %d times", collected)
 	}
 }
+
+func TestLinked(t *testing.T) {
+	accounts := `["+31612345678","+31699999999"]`
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != AccountsPath {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, accounts)
+	}, "")
+	if ok, err := c.Linked(context.Background()); err != nil || !ok {
+		t.Fatalf("linked: %v %v", ok, err)
+	}
+	accounts = `[]`
+	if ok, err := c.Linked(context.Background()); err != nil || ok {
+		t.Fatalf("not linked: %v %v", ok, err)
+	}
+	accounts = `{`
+	if _, err := c.Linked(context.Background()); err == nil {
+		t.Fatal("bad JSON must fail")
+	}
+}

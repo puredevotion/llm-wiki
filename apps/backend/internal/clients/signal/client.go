@@ -23,9 +23,11 @@ import (
 
 // Endpoint paths of signal-cli-rest-api (checked against its README and swagger).
 const (
-	AboutPath  = "/v1/about"
-	QRLinkPath = "/v1/qrcodelink"
-	SendPath   = "/v2/send"
+	AboutPath = "/v1/about"
+	// AccountsPath lists the numbers registered or linked on the bridge.
+	AccountsPath = "/v1/accounts"
+	QRLinkPath   = "/v1/qrcodelink"
+	SendPath     = "/v2/send"
 	// ReceivePathFmt takes the url-escaped account number.
 	ReceivePathFmt = "/v1/receive/%s"
 )
@@ -118,6 +120,24 @@ type Status struct {
 	Version string `json:"version"`
 	Mode    string `json:"mode"`
 	Build   int    `json:"build"`
+}
+
+// Linked reports whether the client's number is registered or linked on the bridge.
+func (c *Client) Linked(ctx context.Context) (bool, error) {
+	data, err := c.do(ctx, http.MethodGet, AccountsPath, nil, maxJSON)
+	if err != nil {
+		return false, err
+	}
+	var numbers []string
+	if err := json.Unmarshal(data, &numbers); err != nil {
+		return false, errors.New("signal: unexpected response from bridge")
+	}
+	for _, n := range numbers {
+		if n == c.number {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Status asks the bridge about itself, which proves it is reachable.

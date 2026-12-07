@@ -3,10 +3,12 @@ package connectors
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"llm-wiki/apps/backend/internal/clients/signal"
+	"llm-wiki/apps/backend/internal/services"
 )
 
 // SignalSendsPerHour caps outbound Signal messages (the bridge is an unofficial client; bursts
@@ -22,14 +24,24 @@ var ErrSignalRateLimited = errors.New("signal: send rate limit reached, try agai
 // CredentialsFunc returns the stored settings of a connector kind (ConnectorService.Credentials).
 type CredentialsFunc func(ctx context.Context, kind string) (config, secrets map[string]string, err error)
 
-// Signal is the live check for the signal connector: the bridge answers /v1/about.
+// Signal is the live check for the signal connector: the bridge answers /v1/about and the
+// configured number is linked on it (a reachable bridge alone cannot receive or send).
 func Signal(ctx context.Context, cfg, secrets map[string]string) error {
 	c, err := signal.New(cfg["api_url"], cfg["number"], secrets["api_token"])
 	if err != nil {
 		return err
 	}
-	_, err = c.Status(ctx)
-	return err
+	if _, err := c.Status(ctx); err != nil {
+		return err
+	}
+	linked, err := c.Linked(ctx)
+	if err != nil {
+		return err
+	}
+	if !linked {
+		return errors.New("signal: the bridge is up but the number is not linked yet; link it with the QR")
+	}
+	return nil
 }
 
 // SignalBridge builds a client from the stored settings on every call (so a changed config
@@ -52,7 +64,12 @@ func (b *SignalBridge) client(ctx context.Context) (*signal.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return signal.New(cfg["api_url"], cfg["number"], sec["api_token"])
+	c, err := signal.New(cfg["api_url"], cfg["number"], sec["api_token"])
+	if err != nil {
+		// A stored config the client rejects is a configuration problem, not a bridge outage.
+		return nil, fmt.Errorf("%w: %v", services.ErrInvalidConnectorConfig, err)
+	}
+	return c, nil
 }
 
 // Status checks the bridge.

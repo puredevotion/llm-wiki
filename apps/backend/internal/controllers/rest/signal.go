@@ -51,6 +51,10 @@ func (s *Server) signalQR(w http.ResponseWriter, r *http.Request, _ *domain.Agen
 			http.Error(w, "signal connector is not configured", http.StatusConflict)
 			return
 		}
+		if errors.Is(err, services.ErrInvalidConnectorConfig) {
+			http.Error(w, "signal connector settings are invalid: check the bridge URL and number", http.StatusBadRequest)
+			return
+		}
 		s.logger.Error("signal link qr failed", "error", err)
 		http.Error(w, "signal bridge unavailable or already linked", http.StatusBadGateway)
 		return

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"llm-wiki/apps/backend/internal/controllers/rest"
+	"llm-wiki/apps/backend/internal/services"
 )
 
 // The bridge is what main wires into the REST server (QR route and kb.signal tool).
@@ -21,6 +22,8 @@ func signalServer(t *testing.T, sends *int32) *httptest.Server {
 		switch {
 		case r.URL.Path == "/v1/about":
 			w.Write([]byte(`{"version":"0.102","mode":"normal"}`))
+		case r.URL.Path == "/v1/accounts":
+			w.Write([]byte(`["+31612345678"]`))
 		case strings.HasPrefix(r.URL.Path, "/v1/receive/"):
 			w.Write([]byte(`[{"envelope":{"sourceNumber":"+31600000001","dataMessage":{"message":"hi"}}}]`))
 		case r.URL.Path == "/v1/qrcodelink":
@@ -56,6 +59,11 @@ func TestSignalTester(t *testing.T) {
 	defer bad.Close()
 	if err := Signal(context.Background(), map[string]string{"api_url": bad.URL, "number": "+31612345678"}, nil); err == nil {
 		t.Fatal("want error")
+	}
+	// The bridge is up but the number was never linked: the check must say so.
+	err := Signal(context.Background(), map[string]string{"api_url": srv.URL, "number": "+31600000009"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "not linked") {
+		t.Fatalf("unlinked number: %v", err)
 	}
 }
 
@@ -149,5 +157,13 @@ func TestSignalBridgeFailedSendsGiveTheSlotBack(t *testing.T) {
 	fail.Store(false)
 	if err := b.Send(ctx, []string{"+31600000001"}, "ok"); err != nil || n != 1 {
 		t.Fatalf("a valid send after failed ones must go out: %v", err)
+	}
+}
+
+// An invalid stored config is a configuration error, not an unavailable bridge.
+func TestSignalBridgeConfigErrorsAreConfigErrors(t *testing.T) {
+	b := NewSignalBridge(creds("not a url"))
+	if _, err := b.LinkQR(context.Background()); !errors.Is(err, services.ErrInvalidConnectorConfig) {
+		t.Fatalf("err = %v", err)
 	}
 }

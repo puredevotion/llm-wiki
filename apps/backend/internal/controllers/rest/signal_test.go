@@ -80,6 +80,7 @@ func TestSignalQRErrors(t *testing.T) {
 		{services.ErrNotConfigured, http.StatusConflict},
 		{fmt.Errorf("wrapped: %w", services.ErrNotConfigured), http.StatusConflict},
 		{errors.New("signal: bridge unreachable"), http.StatusBadGateway},
+		{fmt.Errorf("%w: signal: api_url must be an http(s) URL", services.ErrInvalidConnectorConfig), http.StatusBadRequest},
 	} {
 		e := newSignalServerEnv(t, &fakeLinker{err: tc.err})
 		r := e.do("GET", "/api/v1/connectors/signal/qr", "owner", "")

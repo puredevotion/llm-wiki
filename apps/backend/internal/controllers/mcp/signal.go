@@ -8,6 +8,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"llm-wiki/apps/backend/internal/clients/signal"
+	"llm-wiki/apps/backend/internal/services"
 )
 
 // SignalBridge is the Signal sidecar as seen by the tool.
@@ -98,7 +99,7 @@ func registerSignalTool(server *mcpsdk.Server, o options, agentToken string) {
 // signalErr passes the client's messages on (they never contain secrets or message text) and
 // hides anything else.
 func signalErr(err error) error {
-	if strings.HasPrefix(err.Error(), "signal:") || strings.Contains(err.Error(), "not configured") {
+	if strings.HasPrefix(err.Error(), "signal:") || strings.Contains(err.Error(), "not configured") || errors.Is(err, services.ErrInvalidConnectorConfig) {
 		return err
 	}
 	return errors.New("signal: request failed")
