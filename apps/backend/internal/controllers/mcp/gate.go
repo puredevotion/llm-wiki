@@ -111,10 +111,12 @@ func capabilityFor(tool string, args map[string]any) string {
 	case "kb.list_tasks":
 		return "kb.tasks:read"
 	case "kb.signal":
-		if a, _ := args["action"].(string); a == "send" {
-			return "signal.send"
+		// The handler matches the raw action too: anything that is not exactly a
+		// read action takes the stricter capability (fail closed).
+		if a, _ := args["action"].(string); a == signalStatus || a == signalMessages {
+			return "signal.read"
 		}
-		return "signal.read"
+		return "signal.send"
 	case "kb.import_feed":
 		return "kb.feeds:write"
 	case "kb.manage_company":

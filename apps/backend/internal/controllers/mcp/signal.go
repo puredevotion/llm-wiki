@@ -66,7 +66,9 @@ func registerSignalTool(server *mcpsdk.Server, o options, agentToken string) {
 		if !authorized(ctx, in.Token, agentToken) {
 			return nil, SignalOutput{}, errors.New("unauthorized: invalid agent token")
 		}
-		switch strings.TrimSpace(in.Action) {
+		// Match the raw action, exactly as capabilityFor does: normalising it here
+		// would let a padded "send" pass the gate as a read.
+		switch in.Action {
 		case signalStatus:
 			st, err := bridge.Status(ctx)
 			if err != nil {

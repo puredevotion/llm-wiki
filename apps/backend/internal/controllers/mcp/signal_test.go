@@ -70,12 +70,37 @@ var signalGrants = []domain.Grant{
 }
 
 func TestCapabilityForSignal(t *testing.T) {
-	if c := capabilityFor("kb.signal", map[string]any{"action": "send"}); c != "signal.send" {
-		t.Error(c)
-	}
-	for _, a := range []any{"messages", "status", nil, ""} {
+	for _, a := range []any{"messages", "status"} {
 		if c := capabilityFor("kb.signal", map[string]any{"action": a}); c != "signal.read" {
 			t.Errorf("%v: %s", a, c)
+		}
+	}
+	// Anything that is not exactly a read action maps to the stricter capability (fail closed).
+	for _, a := range []any{"send", " send", "send ", "\tsend\n", "SEND", nil, "", " status"} {
+		if c := capabilityFor("kb.signal", map[string]any{"action": a}); c != "signal.send" {
+			t.Errorf("%q: %s", a, c)
+		}
+	}
+}
+
+// An action with surrounding whitespace must never send without approval.
+func TestSignalPaddedSendIsNeverUnapproved(t *testing.T) {
+	e := newSignalEnv(t, signalGrants)
+	cs := e.connect(t, e.agent)
+	for _, a := range []string{" send", "send ", "\tsend\n", "SEND"} {
+		r := call(t, cs, "kb.signal", map[string]any{"action": a, "recipients": []string{"+31600000001"}, "text": "x"})
+		sc, _ := r.StructuredContent.(map[string]any)
+		if sc["status"] == "sent" || e.bridge.count() != 0 {
+			t.Fatalf("%q sent without approval: %s", a, text(r))
+		}
+		if sc["status"] == "pending_approval" {
+			id, _ := sc["approval_id"].(string)
+			if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, true); err != nil {
+				t.Fatal(err)
+			}
+			if e.bridge.count() != 0 {
+				t.Fatalf("%q: a non-exact action must not send even when approved", a)
+			}
 		}
 	}
 }
@@ -154,8 +179,18 @@ func TestSignalReadOnlyAgentCannotSend(t *testing.T) {
 func TestSignalErrorsAndBadAction(t *testing.T) {
 	e := newSignalEnv(t, signalGrants)
 	cs := e.connect(t, e.agent)
-	if r := call(t, cs, "kb.signal", map[string]any{"action": "nope"}); !r.IsError {
-		t.Error("unknown action must fail")
+	// An unknown action takes the stricter capability: it is parked, and fails when run.
+	r := call(t, cs, "kb.signal", map[string]any{"action": "nope"})
+	sc, _ := r.StructuredContent.(map[string]any)
+	if sc["status"] != "pending_approval" || sc["capability"] != "signal.send" {
+		t.Fatalf("unknown action must take signal.send: %s", text(r))
+	}
+	id, _ := sc["approval_id"].(string)
+	if _, err := e.gate.Gateway.Decide(context.Background(), e.human, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := e.store.Approvals().FindByID(context.Background(), id); a.ResultStatus == "ok" || e.bridge.count() != 0 {
+		t.Fatalf("unknown action must fail when run: %+v", a)
 	}
 	e.bridge.err = errors.New("signal: bridge unreachable")
 	for _, a := range []string{"status", "messages"} {
@@ -165,7 +200,7 @@ func TestSignalErrorsAndBadAction(t *testing.T) {
 		}
 	}
 	e.bridge.err = errors.New("dial tcp 10.1.2.3: internal detail")
-	r := call(t, cs, "kb.signal", map[string]any{"action": "status"})
+	r = call(t, cs, "kb.signal", map[string]any{"action": "status"})
 	if !r.IsError || strings.Contains(text(r), "10.1.2.3") {
 		t.Fatalf("internal detail leaked: %s", text(r))
 	}
