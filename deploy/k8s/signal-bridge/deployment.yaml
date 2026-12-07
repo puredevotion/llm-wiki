@@ -1,0 +1,56 @@
+# signal-cli-rest-api sidecar for the kbase backend (unofficial Signal client).
+# Runs in MODE=normal: GET /v1/receive/{number} is plain HTTP there; in json-rpc mode it is a
+# WebSocket, which the backend client does not use.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: signal-bridge
+  labels:
+    app.kubernetes.io/name: signal-bridge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # one writer on the PVC; two pods on one Signal account break each other
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: signal-bridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: signal-bridge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: signal-bridge
+          # Pinned. Checked on Docker Hub 2026-12-07 (0.102 = latest). Bump deliberately.
+          image: bbernhard/signal-cli-rest-api:0.102
+          env:
+            - name: MODE
+              value: normal
+            - name: PORT
+              value: "8080"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /v1/about, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /v1/about, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: data
+              mountPath: /home/.local/share/signal-cli
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: signal-bridge-data

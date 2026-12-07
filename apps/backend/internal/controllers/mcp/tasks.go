@@ -26,6 +26,9 @@ func ungatedTaskOptions(o options) []Option {
 	if o.companies != nil && o.feeds != nil {
 		out = append(out, WithFeeds(o.companies, o.feeds))
 	}
+	if o.signal != nil {
+		out = append(out, WithSignal(o.signal))
+	}
 	return out
 }
 

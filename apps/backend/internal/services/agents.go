@@ -160,7 +160,7 @@ func (s *AgentService) bootstrapAgent() *domain.Agent {
 // can only delegate what it holds, so without kb.* the owner could not
 // create any useful agent. Connector capabilities are not included.
 func (s *AgentService) humanAgent() *domain.Agent {
-	grants := []domain.Grant{{Pattern: "kb.*", Tier: domain.TierAllow}}
+	grants := []domain.Grant{{Pattern: "kb.*", Tier: domain.TierAllow}, {Pattern: "signal.*", Tier: domain.TierAllow}}
 	for _, c := range policy.AdminCapabilities() {
 		grants = append(grants, domain.Grant{Pattern: c, Tier: domain.TierAllow})
 	}

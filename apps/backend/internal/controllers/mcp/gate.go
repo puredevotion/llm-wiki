@@ -34,6 +34,7 @@ type options struct {
 
 	companies *services.CompanyService
 	feeds     *services.FeedImportService
+	signal    SignalBridge
 }
 
 // WithGate turns on per-agent authentication, policy, approvals and audit.
@@ -106,6 +107,11 @@ func capabilityFor(tool string, args map[string]any) string {
 		return "kb.tasks:write"
 	case "kb.list_tasks":
 		return "kb.tasks:read"
+	case "kb.signal":
+		if a, _ := args["action"].(string); a == "send" {
+			return "signal.send"
+		}
+		return "signal.read"
 	case "kb.import_feed":
 		return "kb.feeds:write"
 	case "kb.manage_company":

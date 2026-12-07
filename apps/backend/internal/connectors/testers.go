@@ -17,6 +17,7 @@ func Register(svc *services.ConnectorService) {
 	svc.SetTester("gmail", Gmail)
 	svc.SetTester("gcalendar", Calendar)
 	svc.SetTester("homeassistant", HomeAssistant)
+	svc.SetTester("signal", Signal)
 }
 
 // Gmail logs in over IMAP and lists one message of the inbox.

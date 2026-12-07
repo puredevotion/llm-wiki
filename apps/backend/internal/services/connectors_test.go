@@ -94,7 +94,7 @@ func TestListCatalogueDefaults(t *testing.T) {
 	if v := view(t, s, "gmail"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 2 {
 		t.Errorf("gmail = %+v", v)
 	}
-	for _, k := range []string{"whatsapp", "signal"} {
+	for _, k := range []string{"whatsapp"} {
 		if v := view(t, s, k); v.Status != "unavailable" || v.Updatable {
 			t.Errorf("%s = %+v", k, v)
 		}
@@ -172,7 +172,7 @@ func TestDelete(t *testing.T) {
 	if err := s.Delete(ctx, "nope"); !errors.Is(err, ErrUnknownConnector) {
 		t.Errorf("unknown: %v", err)
 	}
-	if err := s.Delete(ctx, "signal"); !errors.Is(err, ErrConnectorReadOnly) {
+	if err := s.Delete(ctx, "whatsapp");!errors.Is(err, ErrConnectorReadOnly) {
 		t.Errorf("read-only: %v", err)
 	}
 }

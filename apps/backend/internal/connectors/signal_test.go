@@ -1,0 +1,126 @@
+package connectors
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"llm-wiki/apps/backend/internal/controllers/rest"
+)
+
+// The bridge is what main wires into the REST server (QR route and kb.signal tool).
+var _ rest.SignalBridge = (*SignalBridge)(nil)
+
+func signalServer(t *testing.T, sends *int32) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/about":
+			w.Write([]byte(`{"version":"0.102","mode":"normal"}`))
+		case strings.HasPrefix(r.URL.Path, "/v1/receive/"):
+			w.Write([]byte(`[{"envelope":{"sourceNumber":"+31600000001","dataMessage":{"message":"hi"}}}]`))
+		case r.URL.Path == "/v1/qrcodelink":
+			w.Write([]byte("\x89PNG\r\n\x1a\nxx"))
+		case r.URL.Path == "/v2/send":
+			atomic.AddInt32(sends, 1)
+			w.WriteHeader(201)
+			w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func creds(url string) CredentialsFunc {
+	return func(context.Context, string) (map[string]string, map[string]string, error) {
+		return map[string]string{"api_url": url, "number": "+31612345678"}, map[string]string{}, nil
+	}
+}
+
+func TestSignalTester(t *testing.T) {
+	var n int32
+	srv := signalServer(t, &n)
+	if err := Signal(context.Background(), map[string]string{"api_url": srv.URL, "number": "+31612345678"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := Signal(context.Background(), map[string]string{"api_url": "nope", "number": "+31612345678"}, nil); err == nil {
+		t.Fatal("want error")
+	}
+	bad := httptest.NewServer(http.NotFoundHandler())
+	defer bad.Close()
+	if err := Signal(context.Background(), map[string]string{"api_url": bad.URL, "number": "+31612345678"}, nil); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestSignalBridge(t *testing.T) {
+	var n int32
+	srv := signalServer(t, &n)
+	b := NewSignalBridge(creds(srv.URL))
+	ctx := context.Background()
+	if s, err := b.Status(ctx); err != nil || s.Version != "0.102" {
+		t.Fatalf("%v", err)
+	}
+	if m, err := b.Receive(ctx, 5, 1); err != nil || len(m) != 1 {
+		t.Fatalf("%v", err)
+	}
+	if png, err := b.LinkQR(ctx); err != nil || len(png) == 0 {
+		t.Fatalf("%v", err)
+	}
+	if err := b.Send(ctx, []string{"+31600000001"}, "hello"); err != nil || n != 1 {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestSignalBridgeRateLimit(t *testing.T) {
+	var n int32
+	srv := signalServer(t, &n)
+	b := NewSignalBridge(creds(srv.URL))
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	ctx := context.Background()
+	for i := 0; i < SignalSendsPerHour; i++ {
+		if err := b.Send(ctx, []string{"+31600000001"}, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Send(ctx, []string{"+31600000001"}, "x"); !errors.Is(err, ErrSignalRateLimited) {
+		t.Fatalf("%v", err)
+	}
+	if n != SignalSendsPerHour {
+		t.Fatalf("sent %d", n)
+	}
+	now = now.Add(61 * time.Minute)
+	if err := b.Send(ctx, []string{"+31600000001"}, "x"); err != nil {
+		t.Fatalf("window should have passed: %v", err)
+	}
+	// Invalid sends do not consume the budget or reach the bridge.
+	if err := b.Send(ctx, []string{"bad"}, "x"); err == nil {
+		t.Fatal("want invalid")
+	}
+}
+
+func TestSignalBridgeNotConfigured(t *testing.T) {
+	b := NewSignalBridge(func(context.Context, string) (map[string]string, map[string]string, error) {
+		return nil, nil, errors.New("connector is not configured")
+	})
+	ctx := context.Background()
+	if _, err := b.Status(ctx); err == nil {
+		t.Fatal("want error")
+	}
+	if _, err := b.Receive(ctx, 1, 1); err == nil {
+		t.Fatal("want error")
+	}
+	if _, err := b.LinkQR(ctx); err == nil {
+		t.Fatal("want error")
+	}
+	if err := b.Send(ctx, []string{"+31600000001"}, "x"); err == nil {
+		t.Fatal("want error")
+	}
+}

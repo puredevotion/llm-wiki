@@ -38,6 +38,8 @@ type Server struct {
 	feedSvc    *services.FeedImportService
 
 	connectorSvc *services.ConnectorService
+	signalLinker SignalLinker
+	signalBridge mcpcontroller.SignalBridge
 
 	// webFS is the built web UI; nil means the bundle embedded in the binary.
 	webFS fs.FS
@@ -325,6 +327,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerTaskRoutes(mux)
 	s.registerFeedRoutes(mux)
 	s.registerConnectorRoutes(mux)
+	s.registerSignalRoutes(mux)
 
 	// Every application route is behind the capability guard and audited;
 	// only the web UI (static files), /healthz and /mcp's own auth are open.
