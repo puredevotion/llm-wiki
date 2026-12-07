@@ -326,3 +326,28 @@ func TestSetRequiresSecretAgainWhenURLChanges(t *testing.T) {
 		t.Fatalf("optional token carried to the new URL")
 	}
 }
+
+// A check records its result only against the settings it checked: settings saved while it ran
+// stay "configured".
+func TestTestDoesNotMarkSettingsSavedDuringTheCheck(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	ctx := context.Background()
+	if _, err := s.Set(ctx, "signal", map[string]string{"api_url": "http://signal:8080", "number": "+31612345678"}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetTester("signal", func(ctx context.Context, cfg, _ map[string]string) error {
+		if cfg["api_url"] != "http://signal:8080" {
+			t.Errorf("checked %v", cfg)
+		}
+		_, err := s.Set(ctx, "signal", map[string]string{"api_url": "http://other:8080"})
+		return err
+	})
+	ok, _, err := s.Test(ctx, "signal")
+	if err != nil || !ok {
+		t.Fatalf("test: %v %v", ok, err)
+	}
+	v := view(t, s, "signal")
+	if v.Config["api_url"] != "http://other:8080" || v.Status != "configured" {
+		t.Fatalf("untested settings marked: %+v", v)
+	}
+}

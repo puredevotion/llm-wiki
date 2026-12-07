@@ -1,10 +1,12 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"sort"
@@ -411,6 +413,11 @@ func scrub(msg string, secrets map[string]string) string {
 // Test runs the live check and records the result. A failing check is a result (ok=false),
 // not an error.
 func (s *ConnectorService) Test(ctx context.Context, kind string) (bool, string, error) {
+	// The row as checked: the result is stored only if it is still the same afterwards.
+	before, err := s.repo.Get(ctx, kind)
+	if err != nil {
+		return false, "", err
+	}
 	cfg, secrets, err := s.Credentials(ctx, kind)
 	if err != nil {
 		return false, "", err
@@ -429,7 +436,7 @@ func (s *ConnectorService) Test(ctx context.Context, kind string) (bool, string,
 	if !ok {
 		msg = scrub(checkErr.Error(), secrets)
 	}
-	if row, _ := s.repo.Get(ctx, kind); row != nil {
+	if row, _ := s.repo.Get(ctx, kind); row != nil && sameSettings(before, row) {
 		row.LastCheckedAt = &now
 		if ok {
 			row.Status, row.LastError = "ok", ""
@@ -441,4 +448,9 @@ func (s *ConnectorService) Test(ctx context.Context, kind string) (bool, string,
 		}
 	}
 	return ok, msg, nil
+}
+
+// sameSettings reports whether two stored rows hold the same settings (config and sealed secrets).
+func sameSettings(a, b *domain.Connector) bool {
+	return a != nil && b != nil && a.UpdatedAt.Equal(b.UpdatedAt) && maps.Equal(a.Config, b.Config) && bytes.Equal(a.SecretsSealed, b.SecretsSealed)
 }
