@@ -13,14 +13,13 @@ import {
   H2,
   Loading,
   Muted,
-  Page,
   Text,
   XStack,
   YStack,
   formatWhen,
 } from "../ui/kit";
 
-export function ApprovalsScreen(): React.JSX.Element {
+export function ApprovalsPanel(): React.JSX.Element {
   const { api, principal } = useApp();
   const directory = useDirectory();
   const approvals = useQuery(() => api.approvals(), [api]);
@@ -109,7 +108,7 @@ export function ApprovalsScreen(): React.JSX.Element {
   );
 
   return (
-    <Page title="Approvals" subtitle="Agent actions waiting for a human decision">
+    <YStack gap="5">
       {principal === "machine" ? (
         <div className="kb-card" role="note">
           <Text color="warning">
@@ -138,6 +137,6 @@ export function ApprovalsScreen(): React.JSX.Element {
           </YStack>
         </section>
       ) : null}
-    </Page>
+    </YStack>
   );
 }

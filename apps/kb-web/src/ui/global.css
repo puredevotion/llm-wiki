@@ -402,3 +402,25 @@ a.kb-card:hover {
     transform: none;
   }
 }
+
+.kb-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kb-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--textMuted);
+  text-decoration: none;
+  font-weight: 600;
+}
+.kb-tab.active {
+  color: var(--text);
+  background: var(--bgRaised);
+  border-color: var(--primary, currentColor);
+}

@@ -71,7 +71,7 @@ export function OverviewScreen(): React.JSX.Element {
               <Tile
                 label="Pending approvals"
                 value={o.pending_approvals}
-                href={hrefFor("/approvals")}
+                href={hrefFor("/profile", { tab: "approvals" })}
                 tone="warning"
               />
               <Tile

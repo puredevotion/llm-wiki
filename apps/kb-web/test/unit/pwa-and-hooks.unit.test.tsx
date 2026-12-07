@@ -18,7 +18,7 @@ describe("entityHref", () => {
     expect(entityHref("actor", "a")).toBe("#/people/a");
     expect(entityHref("person", "a")).toBe("#/people/a");
     expect(entityHref("team", "t")).toBe("#/people/t");
-    expect(entityHref("approval", "x")).toBe("#/approvals");
+    expect(entityHref("approval", "x")).toBe("#/profile?tab=approvals");
     expect(entityHref("task", "x")).toBe("#/tasks?view=list");
     expect(entityHref("source", "x")).toBeUndefined();
   });

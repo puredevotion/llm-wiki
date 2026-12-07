@@ -11,7 +11,6 @@ import {
   ErrorNote,
   Loading,
   Muted,
-  Page,
   Text,
   XStack,
   YStack,
@@ -24,7 +23,7 @@ export function entityHref(kind: string, id: string): string | undefined {
   if (kind === "actor" || kind === "person" || kind === "team")
     return hrefFor(`/people/${encodeURIComponent(id)}`);
   if (kind === "company") return hrefFor(`/companies/${encodeURIComponent(id)}`);
-  if (kind === "approval") return hrefFor("/approvals");
+  if (kind === "approval") return hrefFor("/profile", { tab: "approvals" });
   if (kind === "task") return hrefFor("/tasks", { view: "list" });
   return undefined;
 }
@@ -70,13 +69,13 @@ export function ActivityList({
   );
 }
 
-export function ActivityScreen(): React.JSX.Element {
+export function ActivityPanel(): React.JSX.Element {
   const api = useApi();
   const directory = useDirectory();
   const [actor, setActor] = useState("");
   const feed = useQuery(() => api.activity({ actor, limit: 100 }), [api, actor]);
   return (
-    <Page title="Activity" subtitle="Who changed what, newest first">
+    <YStack gap="5">
       <label className="kb-label" style={{ maxWidth: 280 }}>
         Actor
         <select className="kb-select" value={actor} onChange={(e) => setActor(e.target.value)}>
@@ -93,6 +92,6 @@ export function ActivityScreen(): React.JSX.Element {
       ) : (
         <ActivityList entries={feed.data ?? []} loading={feed.loading} />
       )}
-    </Page>
+    </YStack>
   );
 }

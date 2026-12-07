@@ -9,6 +9,8 @@ import {
   approvalSchema,
   companyProfileSchema,
   companySchema,
+  connectorSchema,
+  connectorTestSchema,
   eventSchema,
   list,
   overviewSchema,
@@ -21,6 +23,8 @@ import {
   type ApprovalStatus,
   type Company,
   type CompanyProfile,
+  type Connector,
+  type ConnectorTestResult,
   type Decision,
   type Overview,
   type Project,
@@ -128,6 +132,7 @@ export function createApi(options: ApiOptions) {
         text || response.statusText || `HTTP ${String(response.status)}`,
       );
     }
+    if (response.status === 204) return undefined as T;
     const parsed = schema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) {
       throw new ApiError(
@@ -183,6 +188,14 @@ export function createApi(options: ApiOptions) {
       }),
     activity: (q: ActivityQuery = {}): Promise<ActivityEntry[]> =>
       request("GET", `/activity${query({ ...q })}`, list(activitySchema)),
+    connectors: (): Promise<Connector[]> => request("GET", "/connectors", list(connectorSchema)),
+    /** Saves a connector's config; secret keys are sent only when the user typed a new value. */
+    saveConnector: (kind: string, config: Record<string, string>): Promise<Connector> =>
+      request("PUT", `/connectors/${encodeURIComponent(kind)}`, connectorSchema, { config }),
+    removeConnector: (kind: string): Promise<void> =>
+      request("DELETE", `/connectors/${encodeURIComponent(kind)}`, z.undefined()),
+    testConnector: (kind: string): Promise<ConnectorTestResult> =>
+      request("POST", `/connectors/${encodeURIComponent(kind)}/test`, connectorTestSchema),
     /**
      * Whether the token belongs to a human principal. There is no whoami route in the contract, so
      * this probes GET /agents: 200 is human; the human-only 403 ("human principal required") is

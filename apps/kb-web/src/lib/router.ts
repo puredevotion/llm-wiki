@@ -49,5 +49,6 @@ export function useRoute(): Route {
 
 /** The top-level section a route belongs to; detail screens light up their list's tab. */
 export function sectionOf(path: readonly string[]): string {
-  return path[0] ?? "overview";
+  const first = path[0] ?? "overview";
+  return first === "approvals" || first === "activity" ? "profile" : first;
 }

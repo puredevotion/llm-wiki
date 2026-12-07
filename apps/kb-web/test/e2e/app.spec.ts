@@ -28,8 +28,9 @@ test("sign in, overview, move a task and decide an approval", async ({ page }) =
 
   await page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: /Approvals/ })
+    .getByRole("link", { name: /Profile/ })
     .click();
+  await page.getByRole("tab", { name: "Approvals" }).click();
   await expect(page.getByRole("button", { name: "Approve gmail.send" })).toBeEnabled();
   await page.getByRole("button", { name: "Approve gmail.send" }).click();
   await expect(page.getByText("Nothing is waiting for you.")).toBeVisible();

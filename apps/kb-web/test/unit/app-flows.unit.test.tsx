@@ -90,7 +90,7 @@ describe("shell and navigation", () => {
   it("renders one nav with every destination and marks the current one", async () => {
     renderApp({ hash: "#/projects" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    for (const name of ["Overview", "Tasks", "Projects", "People", "Approvals", "Activity"]) {
+    for (const name of ["Overview", "Tasks", "Projects", "People", "Companies", "Profile"]) {
       expect(within(nav).getByRole("link", { name: new RegExp(name) })).toBeInTheDocument();
     }
     expect(within(nav).getByRole("link", { name: /Projects/ })).toHaveAttribute(

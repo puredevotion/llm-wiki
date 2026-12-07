@@ -141,6 +141,50 @@ export const approvalSchema = z.preprocess(
 );
 export type Approval = z.infer<typeof approvalSchema>;
 
+export const CONNECTOR_STATUSES = [
+  "not_configured",
+  "configured",
+  "ok",
+  "error",
+  "unavailable",
+] as const;
+export const connectorStatusSchema = z.enum(CONNECTOR_STATUSES);
+export type ConnectorStatus = z.infer<typeof connectorStatusSchema>;
+
+export const connectorFieldSchema = z.preprocess(
+  stripNulls,
+  z.object({
+    key: z.string(),
+    label: z.string(),
+    type: z.enum(["text", "password", "textarea"]),
+    secret: z.boolean().default(false),
+    required: z.boolean().default(false),
+    help: z.string().optional(),
+  }),
+);
+export type ConnectorField = z.infer<typeof connectorFieldSchema>;
+
+/** A configurable account integration. `config` holds non-secret values only; secrets never come back. */
+export const connectorSchema = z.preprocess(
+  stripNulls,
+  z.object({
+    kind: z.string(),
+    label: z.string(),
+    description: z.string().default(""),
+    status: connectorStatusSchema,
+    updatable: z.boolean().default(true),
+    config: z.record(z.string(), z.string()).default({}),
+    fields: z.array(connectorFieldSchema).default([]),
+    configured_secrets: z.array(z.string()).default([]),
+    last_checked_at: time.optional(),
+    last_error: z.string().optional(),
+  }),
+);
+export type Connector = z.infer<typeof connectorSchema>;
+
+export const connectorTestSchema = z.object({ ok: z.boolean(), message: z.string().default("") });
+export type ConnectorTestResult = z.infer<typeof connectorTestSchema>;
+
 export const activitySchema = z.preprocess(
   stripNulls,
   z.object({

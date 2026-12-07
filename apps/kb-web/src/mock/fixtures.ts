@@ -5,6 +5,7 @@ import type {
   Actor,
   Approval,
   Company,
+  Connector,
   Project,
   Task,
   Team,
@@ -21,6 +22,7 @@ export interface Fixtures {
   activity: ActivityEntry[];
   companies: Company[];
   events: TimelineEvent[];
+  connectors: Connector[];
 }
 
 const HOUR = 3_600_000;
@@ -231,5 +233,90 @@ export function seedFixtures(now: Date): Fixtures {
     activity: [...activity, ...news.activity],
     companies: news.companies,
     events: news.events,
+    connectors: seedConnectors(now),
   };
+}
+
+function seedConnectors(now: Date): Connector[] {
+  const checked = new Date(now.getTime() - 3_600_000).toISOString();
+  return [
+    {
+      kind: "gmail",
+      label: "Gmail",
+      description: "Read and send mail over IMAP and SMTP.",
+      status: "ok",
+      updatable: true,
+      config: { address: "me@example.com" },
+      fields: [
+        { key: "address", label: "Address", type: "text", secret: false, required: true },
+        {
+          key: "app_password",
+          label: "App password",
+          type: "password",
+          secret: true,
+          required: true,
+          help: "A Google app password, not your account password.",
+        },
+      ],
+      configured_secrets: ["app_password"],
+      last_checked_at: checked,
+    },
+    {
+      kind: "gcalendar",
+      label: "Google Calendar",
+      description: "Service-account access to a calendar.",
+      status: "configured",
+      updatable: true,
+      config: { calendar_id: "primary" },
+      fields: [
+        { key: "calendar_id", label: "Calendar ID", type: "text", secret: false, required: true },
+        {
+          key: "service_account_json",
+          label: "Service account JSON",
+          type: "textarea",
+          secret: true,
+          required: true,
+        },
+      ],
+      configured_secrets: ["service_account_json"],
+    },
+    {
+      kind: "homeassistant",
+      label: "Home Assistant",
+      description: "REST access to your Home Assistant.",
+      status: "error",
+      updatable: true,
+      config: { url: "http://homeassistant.local:8123" },
+      fields: [
+        { key: "url", label: "URL", type: "text", secret: false, required: true },
+        { key: "token", label: "Long-lived token", type: "password", secret: true, required: true },
+      ],
+      configured_secrets: ["token"],
+      last_checked_at: checked,
+      last_error: "connection refused",
+    },
+    {
+      kind: "whatsapp",
+      label: "WhatsApp",
+      description: "Send and receive WhatsApp messages.",
+      status: "not_configured",
+      updatable: true,
+      config: {},
+      fields: [
+        { key: "token", label: "Access token", type: "password", secret: true, required: true },
+        { key: "notes", label: "Notes", type: "text", secret: false, required: false },
+      ],
+      configured_secrets: [],
+    },
+    {
+      kind: "signal",
+      label: "Signal",
+      description: "Signal messaging through signal-cli.",
+      status: "unavailable",
+      updatable: false,
+      config: {},
+      fields: [],
+      configured_secrets: [],
+    },
+  ];
 }

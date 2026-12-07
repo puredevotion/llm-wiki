@@ -12,6 +12,7 @@ import {
   type ActivityEntry,
   type Approval,
   type Company,
+  type Connector,
   type Task,
   type TimelineEvent,
 } from "../lib/schemas";
@@ -234,6 +235,61 @@ export function createMockBackend(
     });
   }
 
+  const replaceConnector = (next: Connector): void => {
+    data = { ...data, connectors: data.connectors.map((c) => (c.kind === next.kind ? next : c)) };
+  };
+
+  function connectors(
+    kind: string | undefined,
+    action: string | undefined,
+    m: string,
+    body: unknown,
+  ): MockResponse {
+    if (kind === undefined)
+      return m === "GET" ? json(data.connectors) : fail(405, "method not allowed");
+    const c = data.connectors.find((x) => x.kind === kind);
+    if (!c) return fail(404, "connector not found");
+    if (action === "test") {
+      if (m !== "POST") return fail(405, "method not allowed");
+      const ok = c.status !== "not_configured" && c.status !== "unavailable";
+      return json({ ok, message: ok ? "Connection works." : "Not configured." });
+    }
+    if (m !== "PUT" && m !== "DELETE") return fail(405, "method not allowed");
+    if (!c.updatable) return fail(403, "connector is read-only");
+    if (m === "DELETE") {
+      replaceConnector({
+        ...c,
+        status: "not_configured",
+        config: {},
+        configured_secrets: [],
+        last_checked_at: undefined,
+        last_error: undefined,
+      });
+      record("connector.removed", "connector", kind, `Removed ${c.label}`);
+      return { status: 204, body: "" };
+    }
+    const sent = isRecord(body) && isRecord(body["config"]) ? body["config"] : undefined;
+    if (!sent) return fail(400, "config is required");
+    const config = { ...c.config };
+    const secrets = new Set(c.configured_secrets);
+    for (const f of c.fields) {
+      const v = str(sent[f.key]);
+      if (v === undefined) continue;
+      if (f.secret) {
+        if (v !== "") secrets.add(f.key);
+      } else config[f.key] = v;
+    }
+    const next: Connector = {
+      ...c,
+      config,
+      configured_secrets: [...secrets],
+      status: "configured",
+    };
+    replaceConnector(next);
+    record("connector.updated", "connector", kind, `Updated ${c.label}`);
+    return json(next);
+  }
+
   function handle(req: MockRequest): MockResponse {
     if (!req.token) return fail(401, "unauthorized");
     const human = !req.token.startsWith("agent-");
@@ -340,6 +396,8 @@ export function createMockBackend(
             .slice(0, limit),
         );
       }
+      case "connectors":
+        return connectors(id, action, m, req.body);
       case "agents":
         return human
           ? json([{ id: "actor-ui", name: "human-ui", kind: "human", status: "active" }])
@@ -379,6 +437,7 @@ export function mockFetch(backend: MockBackend, latencyMs = 0): typeof fetch {
       body,
       token: auth?.startsWith("Bearer ") ? auth.slice(7) : undefined,
     });
+    if (result.status === 204) return new Response(null, { status: 204 });
     const isText = typeof result.body === "string";
     return new Response(isText ? String(result.body) : JSON.stringify(result.body), {
       status: result.status,
