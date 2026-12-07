@@ -181,20 +181,28 @@ type Message struct {
 	Timestamp int64  `json:"timestamp"`
 	Group     string `json:"group,omitempty"` // reply address of the group ("group.<base64>"), usable as a Send recipient
 	Text      string `json:"text"`
+	// EditOf is set when this message corrects an earlier one: the timestamp of the original.
+	EditOf int64 `json:"edit_of,omitempty" jsonschema:"set when this corrects an earlier message: the timestamp of that message"`
+}
+
+type dataMessage struct {
+	Message   string `json:"message"`
+	GroupInfo *struct {
+		GroupID string `json:"groupId"`
+	} `json:"groupInfo"`
 }
 
 type envelope struct {
 	Envelope struct {
-		Source       string `json:"source"`
-		SourceNumber string `json:"sourceNumber"`
-		SourceName   string `json:"sourceName"`
-		Timestamp    int64  `json:"timestamp"`
-		DataMessage  *struct {
-			Message   string `json:"message"`
-			GroupInfo *struct {
-				GroupID string `json:"groupId"`
-			} `json:"groupInfo"`
-		} `json:"dataMessage"`
+		Source       string       `json:"source"`
+		SourceNumber string       `json:"sourceNumber"`
+		SourceName   string       `json:"sourceName"`
+		Timestamp    int64        `json:"timestamp"`
+		DataMessage  *dataMessage `json:"dataMessage"`
+		EditMessage  *struct {
+			TargetSentTimestamp int64        `json:"targetSentTimestamp"`
+			DataMessage         *dataMessage `json:"dataMessage"`
+		} `json:"editMessage"`
 	} `json:"envelope"`
 }
 
@@ -226,11 +234,15 @@ func (c *Client) Receive(ctx context.Context, limit, waitSeconds int) ([]Message
 	}
 	out := []Message{}
 	for _, e := range envs {
-		dm := e.Envelope.DataMessage
+		dm, editOf := e.Envelope.DataMessage, int64(0)
+		if dm == nil && e.Envelope.EditMessage != nil {
+			// An edit carries the corrected text; the original is named by its timestamp.
+			dm, editOf = e.Envelope.EditMessage.DataMessage, e.Envelope.EditMessage.TargetSentTimestamp
+		}
 		if dm == nil || strings.TrimSpace(dm.Message) == "" {
 			continue
 		}
-		m := Message{From: e.Envelope.SourceNumber, Name: e.Envelope.SourceName, Timestamp: e.Envelope.Timestamp, Text: dm.Message}
+		m := Message{From: e.Envelope.SourceNumber, Name: e.Envelope.SourceName, Timestamp: e.Envelope.Timestamp, Text: dm.Message, EditOf: editOf}
 		if m.From == "" {
 			m.From = e.Envelope.Source
 		}

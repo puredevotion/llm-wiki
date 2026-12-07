@@ -289,3 +289,18 @@ func TestReceivedGroupIsAReplyAddress(t *testing.T) {
 		t.Fatalf("sent %v", sent)
 	}
 }
+
+// signal-cli reports an edit as editMessage.dataMessage; the corrected text must reach the agent
+// (receive consumes it at the bridge), marked as an edit of the original message.
+func TestReceiveEditedMessage(t *testing.T) {
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"envelope":{"sourceNumber":"+31600000001","timestamp":2,"editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"corrected: meet at 15:00","groupInfo":{"groupId":"abc="}}}}}]`))
+	}, "")
+	msgs, err := c.Receive(context.Background(), 10, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 1 || msgs[0].Text != "corrected: meet at 15:00" || msgs[0].EditOf != 1 || msgs[0].Timestamp != 2 || msgs[0].Group != "group.YWJjPQ==" {
+		t.Fatalf("%+v", msgs)
+	}
+}
