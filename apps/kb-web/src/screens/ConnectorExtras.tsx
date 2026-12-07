@@ -11,6 +11,11 @@ import { ErrorNote, Muted, Text, XStack, YStack, formatWhen } from "../ui/kit";
 /** How often the WhatsApp pairing state is polled while the QR is shown (the QR rotates). */
 export const PAIRING_POLL_MS = 2500;
 const PAIRING_MAX_BACKOFF_MS = 30_000;
+/**
+ * How long the panel keeps polling. Every poll is an audited request, so a panel left open must
+ * not poll forever.
+ */
+export const PAIRING_WINDOW_MS = 3 * 60_000;
 
 const QR_STYLE: React.CSSProperties = { width: 240, height: 240, imageRendering: "pixelated" };
 
@@ -23,12 +28,24 @@ function WhatsAppPairingPanel(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [pairing, setPairing] = useState<WhatsAppPairing | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    const deadline = Date.now() + PAIRING_WINDOW_MS;
+    const later = (ms: number): void => {
+      if (Date.now() + ms > deadline) {
+        setOpen(false);
+        setPairing(undefined);
+        setError(undefined);
+        setTimedOut(true);
+        return;
+      }
+      timer = setTimeout(() => void poll(), ms);
+    };
     const poll = async (): Promise<void> => {
       try {
         const p = await api.whatsappPairing();
@@ -36,7 +53,7 @@ function WhatsAppPairingPanel(): React.JSX.Element {
         failures = 0;
         setPairing(p);
         setError(undefined);
-        if (p.state !== "connected") timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
+        if (p.state !== "connected") later(PAIRING_POLL_MS);
       } catch (e) {
         if (!live) return;
         // The QR rotates: never leave an expired one on screen. Keep trying with backoff (the
@@ -45,7 +62,7 @@ function WhatsAppPairingPanel(): React.JSX.Element {
         setError(messageOf(e));
         failures += 1;
         const wait = Math.min(PAIRING_POLL_MS * 2 ** failures, PAIRING_MAX_BACKOFF_MS);
-        timer = setTimeout(() => void poll(), wait);
+        later(wait);
       }
     };
     void poll();
@@ -69,7 +86,14 @@ function WhatsAppPairingPanel(): React.JSX.Element {
             Hide
           </button>
         ) : (
-          <button type="button" className="kb-btn" onClick={() => setOpen(true)}>
+          <button
+            type="button"
+            className="kb-btn"
+            onClick={() => {
+              setTimedOut(false);
+              setOpen(true);
+            }}
+          >
             Pair device
           </button>
         )}
@@ -94,6 +118,7 @@ function WhatsAppPairingPanel(): React.JSX.Element {
       {open && pairing !== undefined && pairing.state !== "qr" && pairing.state !== "connected" ? (
         <Muted>Waiting for the bridge to offer a pairing code.</Muted>
       ) : null}
+      {timedOut ? <Muted>Pairing timed out. Press Pair device to try again.</Muted> : null}
       {error ? <ErrorNote message={error} /> : null}
     </YStack>
   );

@@ -6,6 +6,7 @@ import { App } from "../../src/App";
 import { AppProvider } from "../../src/lib/app";
 import type { Connector } from "../../src/lib/schemas";
 import { NOW, makeHarness, renderApp } from "../support/harness";
+import { PAIRING_POLL_MS, PAIRING_WINDOW_MS } from "../../src/screens/ConnectorExtras";
 
 const user = () => userEvent.setup();
 const card = (name: string): HTMLElement => screen.getByRole("region", { name });
@@ -81,6 +82,38 @@ describe("WhatsApp pairing", () => {
       });
       expect(seen.length).toBe(calls);
       expect(within(card("WhatsApp")).queryByRole("img")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops polling after the pairing window and says how to start again", async () => {
+    const view = renderApp({ hash: "#/profile" });
+    await configureWhatsApp();
+    let calls = 0;
+    const original = view.backend.handle;
+    view.backend.handle = (req) => {
+      if (req.path.endsWith("/whatsapp/qr")) calls += 1;
+      return original(req);
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await user().click(within(card("WhatsApp")).getByRole("button", { name: "Pair device" }));
+      await within(card("WhatsApp")).findByRole("img", { name: /WhatsApp pairing QR/ });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PAIRING_WINDOW_MS + 5000);
+      });
+      expect(await within(card("WhatsApp")).findByText(/Pairing timed out/)).toBeInTheDocument();
+      expect(within(card("WhatsApp")).queryByRole("img")).toBeNull();
+      const after = calls;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(calls).toBe(after);
+      expect(calls).toBeLessThanOrEqual(Math.ceil(PAIRING_WINDOW_MS / PAIRING_POLL_MS) + 2);
+      expect(
+        within(card("WhatsApp")).getByRole("button", { name: "Pair device" }),
+      ).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
