@@ -46,7 +46,12 @@ spec:
             limits: {memory: 768Mi}
           securityContext:
             allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
+            # The image entrypoint starts as root: usermod/groupmod, chown -R of the data dir (the
+            # fresh PVC is root-owned), then setpriv --reuid/--regid --init-groups to drop to the
+            # signal-api user. Without these three the pod crash-loops with EPERM.
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, SETUID, SETGID]
           volumeMounts:
             - name: data
               mountPath: /home/.local/share/signal-cli

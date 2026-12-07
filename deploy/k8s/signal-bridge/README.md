@@ -22,6 +22,9 @@ hour and every send needs human approval), and expect to re-link occasionally.
   in `internal/clients/signal/client.go`. The exact content type of the QR response is not documented, so
   the client checks the PNG magic bytes instead.
 - Data volume: `/home/.local/share/signal-cli` (PVC `signal-bridge-data`).
+- Capabilities: all dropped except `CHOWN`, `SETUID` and `SETGID`. The image entrypoint starts as
+  root, chowns the data directory to the `signal-api` user and drops to it with `setpriv`; it
+  cannot start without these three. The API process itself runs unprivileged.
 
 ## Deploy
 
