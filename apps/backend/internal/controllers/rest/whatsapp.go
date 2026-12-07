@@ -28,7 +28,9 @@ func (s *Server) registerWhatsAppRoutes(mux *http.ServeMux) {
 func (s *Server) whatsappQR(w http.ResponseWriter, r *http.Request, _ *domain.Agent) {
 	p, err := s.whatsappSvc.Pairing(r.Context())
 	if err != nil {
-		if errors.Is(err, services.ErrNotConfigured) {
+		if errors.Is(err, services.ErrNotConfigured) || errors.Is(err, services.ErrSecretKeyMissing) ||
+			errors.Is(err, services.ErrSecretsUnreadable) || errors.Is(err, services.ErrInvalidConnectorConfig) {
+			w.Header().Set("Cache-Control", "no-store")
 			s.connectorError(w, err)
 			return
 		}

@@ -119,3 +119,32 @@ func TestWhatsAppQRErrors(t *testing.T) {
 		t.Errorf("bad token: %d %s", r.Code, r.Body)
 	}
 }
+
+// Secrets that cannot be read (rotated or missing KBASE_SECRET_KEY) or invalid stored settings
+// say what to do, as on the other connector routes, instead of blaming the bridge.
+func TestWhatsAppQRSecretAndConfigErrors(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st := memory.NewStore()
+	agents := services.NewAgentService(st.Agents(), "boot", services.WithHumanToken("owner"))
+	gw := services.NewGatewayService(st.Approvals(), st.Audit())
+	boxA, _ := secretbox.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32)))
+	boxB, _ := secretbox.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{6}, 32)))
+	if _, err := services.NewConnectorService(st.Connectors(), boxA).Set(context.Background(), "whatsapp", map[string]string{"bridge_url": "http://wa-bridge:8787", "bridge_token": bridgeToken}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		svc  *services.ConnectorService
+		want int
+		msg  string
+	}{
+		"rotated key": {services.NewConnectorService(st.Connectors(), boxB), http.StatusConflict, "remove the account"},
+		"missing key": {services.NewConnectorService(st.Connectors(), nil), http.StatusServiceUnavailable, "KBASE_SECRET_KEY"},
+	} {
+		s := NewServer(config.Config{AgentToken: "boot"}, logger, nil, nil, nil, nil, nil, nil).WithAgents(agents, gw).WithConnectors(tc.svc).WithWhatsApp(services.NewWhatsAppService(tc.svc))
+		e := &agentEnv{h: s.Handler(), agents: agents, gateway: gw}
+		r := e.do("GET", "/api/v1/connectors/whatsapp/qr", "owner", "")
+		if r.Code != tc.want || !strings.Contains(r.Body.String(), tc.msg) || strings.Contains(r.Body.String(), bridgeToken) {
+			t.Errorf("%s: %d %s", name, r.Code, r.Body)
+		}
+	}
+}

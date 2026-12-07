@@ -96,6 +96,10 @@ func registerSignalTool(server *mcpsdk.Server, o options, agentToken string) {
 // signalErr passes the client's messages on (they never contain secrets or message text) and
 // hides anything else.
 func signalErr(err error) error {
+	// Secret errors carry no secret and tell the owner what to fix.
+	if s := secretError(err); s != nil {
+		return fmt.Errorf("signal: %w", s)
+	}
 	if strings.HasPrefix(err.Error(), "signal:") || strings.Contains(err.Error(), "not configured") || errors.Is(err, services.ErrInvalidConnectorConfig) {
 		return err
 	}

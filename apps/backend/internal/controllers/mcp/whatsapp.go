@@ -102,6 +102,9 @@ func whatsappHandler(svc *services.WhatsAppService) func(context.Context, *mcpsd
 // bridge URL, token and response bodies never reach it.
 func whatsappError(err error) error {
 	var rl *whatsapp.RateLimitError
+	if s := secretError(err); s != nil {
+		return fmt.Errorf("whatsapp: %w", s)
+	}
 	switch {
 	case errors.Is(err, services.ErrNotConfigured):
 		return errors.New("whatsapp is not configured: the owner must connect it first")
@@ -115,4 +118,15 @@ func whatsappError(err error) error {
 		return errors.New("the bridge rejected the request: check the recipient and text")
 	}
 	return errors.New("whatsapp bridge unavailable")
+}
+
+// secretError returns the sentinel when err means the stored connector secrets cannot be read
+// (rotated or missing KBASE_SECRET_KEY): its text holds no secret and tells the owner the fix.
+func secretError(err error) error {
+	for _, s := range []error{services.ErrSecretsUnreadable, services.ErrSecretKeyMissing} {
+		if errors.Is(err, s) {
+			return s
+		}
+	}
+	return nil
 }
