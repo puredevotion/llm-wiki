@@ -49,8 +49,27 @@ func (s *IdentityService) CreateActor(ctx context.Context, a *domain.Actor) erro
 		return fmt.Errorf("failed to upsert graph node: %w", err)
 	}
 
-	// 3. Sync Log
+	// 3. Employer link
+	if a.CompanyID != "" {
+		if err := s.SetEmployer(ctx, a.ID, a.CompanyID); err != nil {
+			return err
+		}
+	}
+
+	// 4. Sync Log
 	return s.logOperation(ctx, "actor", a.ID, "upsert", a)
+}
+
+// SetEmployer records that a person works at a company (graph edge WORKS_AT).
+// The company node must already exist; it is created through the company tools.
+func (s *IdentityService) SetEmployer(ctx context.Context, actorID, companyID string) error {
+	if actorID == "" || companyID == "" {
+		return fmt.Errorf("actor id and company id are required")
+	}
+	if err := s.graph.CreateRelationship(ctx, actorID, "Person", companyID, "Company", "WORKS_AT"); err != nil {
+		return fmt.Errorf("failed to link person to company: %w", err)
+	}
+	return s.logOperation(ctx, "employment", actorID, "set_employer", map[string]string{"company_id": companyID})
 }
 
 func (s *IdentityService) UpsertTeam(ctx context.Context, t *domain.Team) error {

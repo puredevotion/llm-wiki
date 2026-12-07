@@ -8,7 +8,10 @@ type Actor struct {
 	Kind        string // person, agent, service
 	DisplayName string
 	Metadata    map[string]any
-	CreatedAt   time.Time
+	// CompanyID is the employer. It is not stored on the actor row: it becomes a
+	// WORKS_AT edge from the person to the company in the graph.
+	CompanyID string
+	CreatedAt time.Time
 }
 
 // Source represents an imported artifact.

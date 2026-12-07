@@ -73,6 +73,24 @@ func TestIdentityToolHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("Set Employer", func(t *testing.T) {
+		input := IdentityInput{Token: "test-token", Action: ActionSetEmployer, ActorID: "a1", TargetID: "co1"}
+		_, output, err := handler(context.Background(), nil, input)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if output.Status != "employer_set" {
+			t.Errorf("expected employer_set, got %s", output.Status)
+		}
+	})
+
+	t.Run("Create Actor with company", func(t *testing.T) {
+		input := IdentityInput{Token: "test-token", Action: ActionCreateActor, Actor: &ActorInput{DisplayName: "Folkert", Kind: "person", CompanyID: "co1"}}
+		if _, _, err := handler(context.Background(), nil, input); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
 	t.Run("Set Manager", func(t *testing.T) {
 		input := IdentityInput{
 			Token:    "test-token",
@@ -111,11 +129,12 @@ func TestIdentityToolValidation(t *testing.T) {
 	idSvc := services.NewIdentityService(&mockActorRepo{}, &mockIdentityRepo{}, &mockGraphRepo{}, &mockOpRepo{})
 	h := identityToolHandler(logger, idSvc, "tok")
 	for name, in := range map[string]IdentityInput{
-		"bad actor kind":     {Token: "tok", Action: ActionCreateActor, Actor: &ActorInput{Kind: "robot", DisplayName: "x"}},
-		"missing actor name": {Token: "tok", Action: ActionCreateActor, Actor: &ActorInput{Kind: "person"}},
-		"missing team name":  {Token: "tok", Action: ActionCreateTeam, Team: &TeamInput{}},
-		"add_member no ids":  {Token: "tok", Action: ActionAddMember},
-		"set_manager no ids": {Token: "tok", Action: ActionSetManager, ActorID: "a"},
+		"bad actor kind":          {Token: "tok", Action: ActionCreateActor, Actor: &ActorInput{Kind: "robot", DisplayName: "x"}},
+		"missing actor name":      {Token: "tok", Action: ActionCreateActor, Actor: &ActorInput{Kind: "person"}},
+		"missing team name":       {Token: "tok", Action: ActionCreateTeam, Team: &TeamInput{}},
+		"add_member no ids":       {Token: "tok", Action: ActionAddMember},
+		"set_manager no ids":      {Token: "tok", Action: ActionSetManager, ActorID: "a"},
+		"set_employer no company": {Token: "tok", Action: ActionSetEmployer, ActorID: "a"},
 	} {
 		if _, _, err := h(context.Background(), nil, in); err == nil {
 			t.Errorf("%s: expected validation error", name)

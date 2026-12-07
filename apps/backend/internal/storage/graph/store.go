@@ -137,6 +137,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 		// MENTIONED_IN was documented as a valid relate_event type but never had a table, so the
 		// graph refused it. An event can mention a project, a company, a person, a topic, a zettel,
 		// a task or another event.
+		// A person (actor) works at a company. Idempotent so older graphs are upgraded in place.
+		"CREATE REL TABLE IF NOT EXISTS WORKS_AT(FROM Person TO Company)",
 		"CREATE REL TABLE IF NOT EXISTS MENTIONED_IN(FROM Event TO Project, FROM Event TO Company, FROM Event TO Person, FROM Event TO Topic, FROM Event TO Zettel, FROM Event TO Task, FROM Event TO Event)",
 	}
 

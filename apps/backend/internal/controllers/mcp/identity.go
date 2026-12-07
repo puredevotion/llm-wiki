@@ -17,18 +17,19 @@ const (
 	ActionCreateTeam  IdentityAction = "create_team"
 	ActionAddMember   IdentityAction = "add_member"
 	ActionSetManager  IdentityAction = "set_manager"
+	ActionSetEmployer IdentityAction = "set_employer"
 )
 
 type IdentityInput struct {
 	Token  string         `json:"token,omitempty" jsonschema:"optional agent api token; not needed when the request carries a Bearer header"`
-	Action IdentityAction `json:"action" jsonschema:"create_actor, create_team, add_member or set_manager"`
+	Action IdentityAction `json:"action" jsonschema:"create_actor, create_team, add_member, set_manager or set_employer"`
 
 	Actor *ActorInput `json:"actor,omitempty" jsonschema:"required for create_actor: the person, agent or service to create"`
 	Team  *TeamInput  `json:"team,omitempty" jsonschema:"required for create_team: the team to create or update"`
 
 	TeamID   string `json:"team_id,omitempty" jsonschema:"required for add_member: ID of the team"`
-	ActorID  string `json:"actor_id,omitempty" jsonschema:"required for add_member and set_manager: ID of the member (add_member) or of the person being managed (set_manager)"`
-	TargetID string `json:"target_id,omitempty" jsonschema:"required for set_manager: ID of the manager"`
+	ActorID  string `json:"actor_id,omitempty" jsonschema:"required for add_member, set_manager and set_employer: ID of the member (add_member), of the person being managed (set_manager) or of the person who works at the company (set_employer)"`
+	TargetID string `json:"target_id,omitempty" jsonschema:"required for set_manager: ID of the manager (set_manager) or of the company (set_employer)"`
 	Role     string `json:"role,omitempty" jsonschema:"add_member only: role in the team, for example member or lead; defaults to member"`
 }
 
@@ -38,6 +39,7 @@ type ActorInput struct {
 	Kind        string         `json:"kind" jsonschema:"one of person, agent, service"`
 	DisplayName string         `json:"display_name" jsonschema:"human-readable name"`
 	Metadata    map[string]any `json:"metadata,omitempty" jsonschema:"optional free-form attributes"`
+	CompanyID   string         `json:"company_id,omitempty" jsonschema:"optional ID of the company the person works at; creates a WORKS_AT link in the graph"`
 }
 
 // TeamInput is the MCP-facing shape of a team.
@@ -59,7 +61,7 @@ func registerIdentityTools(server *mcpsdk.Server, logger *slog.Logger, idSvc *se
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_identity",
 		Annotations: toolAnnotations("Manage people, agents and teams", false),
-		Description: "Create and link people, agents and teams. Actions: create_actor (needs actor), create_team (needs team), add_member (needs team_id, actor_id), set_manager (needs actor_id, target_id). Returns the new ID and a status.",
+		Description: "Create and link people, agents and teams. Actions: create_actor (needs actor), create_team (needs team), add_member (needs team_id, actor_id), set_manager (needs actor_id, target_id), set_employer (needs actor_id, target_id = company ID: links a person to the company they work at). create_actor also accepts actor.company_id. Returns the new ID and a status.",
 	}, identityToolHandler(logger, idSvc, agentToken))
 }
 
@@ -80,7 +82,7 @@ func identityToolHandler(logger *slog.Logger, idSvc *services.IdentityService, a
 			if !validActorKinds[input.Actor.Kind] {
 				return nil, IdentityOutput{}, fmt.Errorf("actor.kind must be one of person, agent, service")
 			}
-			actor := &domain.Actor{ID: input.Actor.ID, Kind: input.Actor.Kind, DisplayName: input.Actor.DisplayName, Metadata: input.Actor.Metadata}
+			actor := &domain.Actor{ID: input.Actor.ID, Kind: input.Actor.Kind, DisplayName: input.Actor.DisplayName, Metadata: input.Actor.Metadata, CompanyID: input.Actor.CompanyID}
 			if err := idSvc.CreateActor(ctx, actor); err != nil {
 				return nil, IdentityOutput{}, err
 			}
@@ -116,6 +118,15 @@ func identityToolHandler(logger *slog.Logger, idSvc *services.IdentityService, a
 				return nil, IdentityOutput{}, err
 			}
 			return &mcpsdk.CallToolResult{}, IdentityOutput{Status: "manager_set"}, nil
+
+		case ActionSetEmployer:
+			if input.ActorID == "" || input.TargetID == "" {
+				return nil, IdentityOutput{}, fmt.Errorf("actor_id and target_id (company id) are required")
+			}
+			if err := idSvc.SetEmployer(ctx, input.ActorID, input.TargetID); err != nil {
+				return nil, IdentityOutput{}, err
+			}
+			return &mcpsdk.CallToolResult{}, IdentityOutput{Status: "employer_set"}, nil
 
 		default:
 			return nil, IdentityOutput{}, fmt.Errorf("unsupported action: %s", input.Action)

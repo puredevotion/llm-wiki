@@ -228,3 +228,22 @@ func TestEventMentionsProjectAndEdgeDelete(t *testing.T) {
 		t.Fatal("unsafe label must be rejected")
 	}
 }
+
+func TestPersonWorksAtCompany(t *testing.T) {
+	store, cleanup := setupTestGraph(t)
+	defer cleanup()
+	repo := store.Graph()
+	ctx := context.Background()
+	if err := repo.UpsertNode(ctx, "a1", "Person", map[string]any{"name": "Folkert"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpsertNode(ctx, "co1", "Company", map[string]any{"name": "Mogelijk"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateRelationship(ctx, "a1", "Person", "co1", "Company", "WORKS_AT"); err != nil {
+		t.Fatalf("WORKS_AT Person->Company must be accepted: %v", err)
+	}
+	if got := linkTypes(t, repo, "a1", "co1"); len(got) != 1 || got[0] != "WORKS_AT" {
+		t.Fatalf("links = %v, want [WORKS_AT]", got)
+	}
+}

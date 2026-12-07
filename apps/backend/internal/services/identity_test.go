@@ -83,3 +83,47 @@ func TestIdentityService(t *testing.T) {
 		identity.fail = false
 	})
 }
+
+func TestSetEmployer(t *testing.T) {
+	actors := &mockActorRepo{actors: make(map[string]*domain.Actor)}
+	identity := &mockIdentityRepo{teams: make(map[string]*domain.Team)}
+	graph := &mockGraphRepo{nodes: make(map[string]string)}
+	ops := &mockOpRepo{ops: make(map[string]*domain.Operation)}
+	svc := NewIdentityService(actors, identity, graph, ops)
+	ctx := context.Background()
+
+	if err := svc.SetEmployer(ctx, "a1", "co1"); err != nil {
+		t.Fatalf("SetEmployer: %v", err)
+	}
+	if len(graph.edges) != 1 || graph.edges[0] != "a1:Person:co1:Company:WORKS_AT" {
+		t.Fatalf("edges = %v", graph.edges)
+	}
+	if len(ops.ops) == 0 {
+		t.Error("employer link must be recorded in the sync log")
+	}
+
+	graph.failRel = true
+	if err := svc.SetEmployer(ctx, "a1", "co1"); err == nil {
+		t.Error("expected graph failure to surface")
+	}
+	graph.failRel = false
+	if err := svc.SetEmployer(ctx, "", "co1"); err == nil {
+		t.Error("empty actor id must be rejected")
+	}
+
+	// create_actor with a company links in one step
+	a := &domain.Actor{DisplayName: "Folkert", Kind: "person", CompanyID: "co9"}
+	if err := svc.CreateActor(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	want := a.ID + ":Person:co9:Company:WORKS_AT"
+	found := false
+	for _, e := range graph.edges {
+		if e == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("edge %q missing in %v", want, graph.edges)
+	}
+}
