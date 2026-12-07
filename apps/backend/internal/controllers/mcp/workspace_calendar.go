@@ -18,8 +18,11 @@ func parseAddress(a string) (string, error) {
 	if strings.ContainsAny(a, "\r\n") {
 		return "", errors.New("invalid address")
 	}
-	p, err := netmail.ParseAddress(strings.TrimSpace(a))
-	if err != nil {
+	bare := strings.TrimSpace(a)
+	p, err := netmail.ParseAddress(bare)
+	// Only a bare addr-spec: a display name or angle brackets would let the
+	// approver read one address while the mail goes to another.
+	if err != nil || p.Address != bare {
 		return "", errors.New("invalid address")
 	}
 	return p.Address, nil

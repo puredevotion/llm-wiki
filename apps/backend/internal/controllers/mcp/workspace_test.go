@@ -225,6 +225,48 @@ func TestApprovedSendRunsOnce(t *testing.T) {
 	}
 }
 
+// The approver must see exactly who receives the mail: a display name could
+// show one address while the mail goes to another, so only bare addresses are
+// accepted, and invalid recipients are refused before anything is parked.
+func TestMailSendRefusesDisplayNamesBeforePark(t *testing.T) {
+	e := newWsEnv(t, okCreds)
+	cs := e.agent(t, "sender", domain.Grant{Pattern: "gmail.send", Tier: domain.TierApprove})
+	for name, to := range map[string]string{
+		"quoted name":  `"mom@family.nl" <attacker@evil.com>`,
+		"padded name":  "mom@family.nl    <attacker@evil.com>",
+		"angle only":   "<attacker@evil.com>",
+		"invalid addr": "nope",
+	} {
+		res := call(t, cs, "kb.mail", map[string]any{"action": "send", "to": []string{"b@x.org"}, "cc": []string{to}, "subject": "Hi", "body": "hello"})
+		if !res.IsError {
+			t.Errorf("%s: want refusal, got %s", name, text(res))
+		}
+	}
+	pending, err := e.gate.Gateway.ListApprovals(context.Background(), domain.ApprovalPending, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("nothing may be parked: %+v", pending)
+	}
+	// A bare address with surrounding spaces is still fine.
+	out := structured(t, call(t, cs, "kb.mail", map[string]any{"action": "send", "to": []string{" b@x.org "}, "subject": "Hi", "body": "hello"}))
+	if out["status"] != "pending_approval" {
+		t.Fatalf("bare address must park: %+v", out)
+	}
+}
+
+// Even if a display-name address reaches the executor (e.g. an approval parked
+// before this check existed), it is refused rather than sent to a hidden address.
+func TestMailHandlerRefusesDisplayNames(t *testing.T) {
+	if _, err := checkAddrs("to", []string{`"mom@family.nl" <attacker@evil.com>`}, true); err == nil {
+		t.Fatal("display name must be refused")
+	}
+	if got, err := checkAddrs("to", []string{" b@x.org "}, true); err != nil || got[0] != "b@x.org" {
+		t.Fatalf("bare: %v %v", got, err)
+	}
+}
+
 func TestMailDeniedWithoutGrant(t *testing.T) {
 	e := newWsEnv(t, okCreds)
 	cs := e.agent(t, "none", allow("gmail.read")...)

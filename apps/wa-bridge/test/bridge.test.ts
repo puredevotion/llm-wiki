@@ -240,6 +240,12 @@ describe("Bridge LID addressing", () => {
     expect(toJid("+31 6 1234 5678")).toBe("31612345678@s.whatsapp.net");
   });
 
+  it("rejects numbers padded with non-ASCII spaces, which could hide digits from the approver", () => {
+    expect(toJid("+31 6 1234 567\u2003\u2003\u20038")).toBeNull();
+    expect(toJid("+31\u00a0612345678")).toBeNull();
+    expect(toJid("+31 (6) 1234-5678")).toBe("31612345678@s.whatsapp.net");
+  });
+
   it("can reply to a chat it read that is addressed by LID", async () => {
     const { sock, bridge } = setup({ buffer: 10 });
     await bridge.start();

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -86,8 +87,8 @@ type MailInput struct {
 	Limit    int      `json:"limit,omitempty" jsonschema:"search: maximum hits (default 10, max 25)"`
 	UID      uint32   `json:"uid,omitempty" jsonschema:"get: message uid from a search hit"`
 	MaxChars int      `json:"max_chars,omitempty" jsonschema:"get: body characters to return (default 8000, max 20000)"`
-	To       []string `json:"to,omitempty" jsonschema:"draft/send: recipient addresses (max 20)"`
-	Cc       []string `json:"cc,omitempty" jsonschema:"draft/send: cc addresses"`
+	To       []string `json:"to,omitempty" jsonschema:"draft/send: recipient addresses, bare (name@example.org, no display names; max 20)"`
+	Cc       []string `json:"cc,omitempty" jsonschema:"draft/send: cc addresses, bare like to"`
 	Body     string   `json:"body,omitempty" jsonschema:"draft/send: plain-text body (max 50000 characters)"`
 }
 
@@ -225,6 +226,29 @@ func checkAddrs(label string, in []string, required bool) ([]string, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// validateBeforePark refuses a kb.mail draft/send whose recipients the
+// handler would reject, before it is queued: the approver then only ever sees
+// bare addresses, exactly what will run.
+func validateBeforePark(tool string, raw []byte) error {
+	if tool != "kb.mail" {
+		return nil
+	}
+	var in MailInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return errors.New("arguments must be a JSON object")
+	}
+	if in.Action != "draft" && in.Action != "send" {
+		return nil
+	}
+	if _, err := checkAddrs("to", in.To, true); err != nil {
+		return fmt.Errorf("%w (use bare addresses like name@example.org, no display names)", err)
+	}
+	if _, err := checkAddrs("cc", in.Cc, false); err != nil {
+		return fmt.Errorf("%w (use bare addresses like name@example.org, no display names)", err)
+	}
+	return nil
 }
 
 func mailHandler(w *Workspace, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, MailInput) (*mcpsdk.CallToolResult, MailOutput, error) {

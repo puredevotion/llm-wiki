@@ -222,6 +222,10 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 		_ = record("denied")
 		return toolError("denied: " + decision.Reason), nil
 	case policy.Approve:
+		if err := validateBeforePark(p.Name, p.Arguments); err != nil {
+			_ = record("rejected_args")
+			return toolError("refused: " + err.Error()), nil
+		}
 		a, err := g.Gateway.Park(ctx, agent, p.Name, capability, p.Arguments)
 		if errors.Is(err, services.ErrCredentialArgs) {
 			_ = record("rejected_credentials")

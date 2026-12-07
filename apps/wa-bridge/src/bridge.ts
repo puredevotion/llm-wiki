@@ -64,7 +64,8 @@ export function toJid(to: string): string | null {
     // A phone-number JID is the international number without "+": it never starts with 0.
     return JID_RE.test(t) && !t.startsWith("0") ? t : null;
   }
-  const digits = t.replace(/[\s()+-]/g, "");
+  // ASCII separators only: a Unicode space could hide a digit from the human approving the send.
+  const digits = t.replace(/[ ()+-]/g, "");
   // International format only (E.164 without "+"): a national number such as 0612345678 names
   // no WhatsApp account, and a send to it can report success while nobody receives it.
   if (!/^[1-9]\d{6,14}$/.test(digits)) {
