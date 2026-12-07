@@ -3,6 +3,7 @@ import { useApi } from "../lib/app";
 import { hrefFor } from "../lib/router";
 import { STATUS_LABEL } from "../lib/tasks";
 import { TASK_STATUSES } from "../lib/schemas";
+import { useNewsCounts } from "../lib/useNewsCounts";
 import { useQuery } from "../lib/useQuery";
 import { ActivityList } from "./Activity";
 import { ErrorNote, H2, Loading, Page, Text, XStack, YStack } from "../ui/kit";
@@ -47,7 +48,14 @@ export function OverviewScreen(): React.JSX.Element {
   const api = useApi();
   const overview = useQuery(() => api.overview(), [api]);
   const activity = useQuery(() => api.activity({ limit: 6 }), [api]);
+  const projects = useQuery(() => api.projects(), [api]);
+  const companies = useQuery(() => api.companies({ limit: 1000 }), [api]);
+  const news = useNewsCounts(
+    api,
+    (projects.data ?? []).map((p) => p.id),
+  );
   const o = overview.data;
+  const events = Object.values(news.data ?? {}).reduce((sum, n) => sum + n, 0);
 
   return (
     <Page title="Overview" subtitle="What needs attention right now">
@@ -100,6 +108,12 @@ export function OverviewScreen(): React.JSX.Element {
                 ))}
                 <Tile label="Projects" value={o.counts.projects} href={hrefFor("/projects")} />
                 <Tile label="People" value={o.counts.people} href={hrefFor("/people")} />
+                <Tile
+                  label="Companies"
+                  value={companies.data?.length ?? 0}
+                  href={hrefFor("/companies")}
+                />
+                <Tile label="News events" value={events} href={hrefFor("/projects")} />
               </div>
             </YStack>
           </section>
@@ -111,8 +125,14 @@ export function OverviewScreen(): React.JSX.Element {
             <H2>Recent activity</H2>
             <a href={hrefFor("/activity")}>All activity</a>
           </XStack>
-          {activity.error ? <ErrorNote message={activity.error} onRetry={activity.reload} /> : null}
-          <ActivityList entries={activity.data ?? []} loading={activity.loading} />
+          {activity.error ? (
+            <ErrorNote
+              message={`Couldn't load activity: ${activity.error}`}
+              onRetry={activity.reload}
+            />
+          ) : (
+            <ActivityList entries={activity.data ?? []} loading={activity.loading} />
+          )}
         </YStack>
       </section>
     </Page>

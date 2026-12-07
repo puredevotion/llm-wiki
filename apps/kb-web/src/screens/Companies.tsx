@@ -107,11 +107,16 @@ function CompanyCard({ company: c }: { company: Company }): React.JSX.Element {
   );
 }
 
+/** Rows rendered at first and added per "Show more": the full list is hundreds of cards. */
+export const COMPANY_PAGE = 50;
+
 export function CompaniesScreen(): React.JSX.Element {
   const api = useApi();
   const [q, setQ] = useState("");
-  const companies = useQuery(() => api.companies({ q: q.trim(), limit: 200 }), [api, q]);
-  const rows = companies.data ?? [];
+  const [shown, setShown] = useState(COMPANY_PAGE);
+  const companies = useQuery(() => api.companies({ q: q.trim(), limit: 1000 }), [api, q]);
+  const all = companies.data ?? [];
+  const rows = all.slice(0, shown);
   return (
     <Page title="Companies" subtitle="Profiles from imported news feeds">
       <label className="kb-label" style={{ maxWidth: 360 }}>
@@ -120,7 +125,10 @@ export function CompaniesScreen(): React.JSX.Element {
           className="kb-input"
           type="search"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setShown(COMPANY_PAGE);
+          }}
           placeholder="Name or alias"
         />
       </label>
@@ -131,11 +139,25 @@ export function CompaniesScreen(): React.JSX.Element {
       ) : null}
       <ul className="kb-list">
         {rows.map((c) => (
-          <li key={c.id}>
+          <li key={c.id} style={{ minWidth: 0 }}>
             <CompanyCard company={c} />
           </li>
         ))}
       </ul>
+      {all.length > 0 ? (
+        <XStack gap="3" alignItems="center" flexWrap="wrap">
+          <Muted>{`Showing ${String(rows.length)} of ${String(all.length)}`}</Muted>
+          {rows.length < all.length ? (
+            <button
+              type="button"
+              className="kb-btn small"
+              onClick={() => setShown((n) => n + COMPANY_PAGE)}
+            >
+              Show more
+            </button>
+          ) : null}
+        </XStack>
+      ) : null}
     </Page>
   );
 }

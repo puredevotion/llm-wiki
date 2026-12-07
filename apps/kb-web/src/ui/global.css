@@ -71,6 +71,8 @@ a {
 
 /* Glass surface with a thin luminous edge. */
 .kb-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--glass);
   border: 1px solid var(--hairline);
   border-radius: 16px;
@@ -84,6 +86,7 @@ a {
 }
 a.kb-card {
   display: block;
+  cursor: pointer;
   text-decoration: none;
   color: inherit;
   transition:
@@ -362,6 +365,9 @@ a.kb-card:hover {
 }
 .kb-list {
   display: grid;
+  /* minmax(0, 1fr): a grid track is min-content wide by default, so one long unbroken string
+     (a URL, a long name) widened the whole column past the viewport on phones. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;

@@ -88,8 +88,11 @@ export function ActivityScreen(): React.JSX.Element {
           ))}
         </select>
       </label>
-      {feed.error ? <ErrorNote message={feed.error} onRetry={feed.reload} /> : null}
-      <ActivityList entries={feed.data ?? []} loading={feed.loading} />
+      {feed.error ? (
+        <ErrorNote message={`Couldn't load activity: ${feed.error}`} onRetry={feed.reload} />
+      ) : (
+        <ActivityList entries={feed.data ?? []} loading={feed.loading} />
+      )}
     </Page>
   );
 }

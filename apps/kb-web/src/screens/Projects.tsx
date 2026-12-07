@@ -6,6 +6,7 @@ import { useDirectory } from "../lib/directory";
 import { hrefFor } from "../lib/router";
 import { projectStatusSchema, type ProjectStatus } from "../lib/schemas";
 import { STATUS_LABEL, groupByStatus } from "../lib/tasks";
+import { useNewsCounts } from "../lib/useNewsCounts";
 import { useQuery } from "../lib/useQuery";
 import { ActivityList } from "./Activity";
 import { EventList } from "./Companies";
@@ -25,10 +26,16 @@ import {
 } from "../ui/kit";
 import { TASK_STATUSES } from "../lib/schemas";
 
+const eventsLabel = (n: number): string => `${String(n)} ${n === 1 ? "event" : "events"}`;
+
 export function ProjectsScreen(): React.JSX.Element {
   const api = useApi();
   const projects = useQuery(() => api.projects(), [api]);
   const tasks = useQuery(() => api.tasks(), [api]);
+  const news = useNewsCounts(
+    api,
+    (projects.data ?? []).map((p) => p.id),
+  );
   const [name, setName] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -80,7 +87,10 @@ export function ProjectsScreen(): React.JSX.Element {
                   <ProjectStatusChip status={p.status} />
                 </XStack>
                 {p.description ? <Muted>{p.description}</Muted> : null}
-                <Muted>{openCount(p.id)} open tasks</Muted>
+                <Muted>
+                  {openCount(p.id)} open tasks
+                  {news.data?.[p.id] ? ` · ${eventsLabel(news.data[p.id] ?? 0)}` : ""}
+                </Muted>
               </YStack>
             </a>
           </li>
