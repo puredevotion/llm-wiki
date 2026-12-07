@@ -37,6 +37,8 @@ func (s *Server) connectorError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, services.ErrSecretKeyMissing):
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	case errors.Is(err, services.ErrSecretsUnreadable):
+		http.Error(w, services.ErrSecretsUnreadable.Error(), http.StatusConflict)
 	default:
 		s.logger.Error("connector request failed", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)

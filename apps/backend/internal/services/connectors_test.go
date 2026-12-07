@@ -281,8 +281,12 @@ func TestCredentialsFailOnWrongKey(t *testing.T) {
 	s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "p"})
 	other, _ := secretbox.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32)))
 	s2 := NewConnectorService(repo, other)
-	if _, _, err := s2.Credentials(ctx, "gmail"); err == nil {
-		t.Error("wrong key accepted")
+	if _, _, err := s2.Credentials(ctx, "gmail"); !errors.Is(err, ErrSecretsUnreadable) {
+		t.Errorf("wrong key: %v", err)
+	}
+	// Saving with a rotated key cannot merge the old secrets: a typed error, not a bare failure.
+	if _, err := s2.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "q"}); !errors.Is(err, ErrSecretsUnreadable) {
+		t.Errorf("set with wrong key: %v", err)
 	}
 	if v := view(t, s2, "gmail"); v.Status != "configured" {
 		t.Errorf("list must not need the key: %+v", v)

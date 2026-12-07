@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -117,6 +119,15 @@ func TestConnectorsMissingSecretKey(t *testing.T) {
 	e := &agentEnv{h: s.Handler()}
 	r := e.do("PUT", "/api/v1/connectors/gmail", "owner", `{"config":{"user":"a@b.nl","app_password":"x"}}`)
 	if r.Code != http.StatusServiceUnavailable || !strings.Contains(r.Body.String(), "KBASE_SECRET_KEY") {
+		t.Fatalf("got %d %s", r.Code, r.Body)
+	}
+}
+
+func TestConnectorsUnreadableSecretsAre409(t *testing.T) {
+	s := NewServer(config.Config{AgentToken: "boot"}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil, nil, nil, nil)
+	r := httptest.NewRecorder()
+	s.connectorError(r, fmt.Errorf("wrapped: %w", services.ErrSecretsUnreadable))
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "remove") {
 		t.Fatalf("got %d %s", r.Code, r.Body)
 	}
 }

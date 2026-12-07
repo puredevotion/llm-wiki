@@ -22,7 +22,10 @@ var (
 	ErrConnectorReadOnly      = errors.New("connector cannot be changed here")
 	ErrInvalidConnectorConfig = errors.New("invalid connector configuration")
 	ErrSecretKeyMissing       = errors.New("KBASE_SECRET_KEY is not set: secrets cannot be stored")
-	ErrNotConfigured          = errors.New("connector is not configured")
+	// ErrSecretsUnreadable means the stored secrets cannot be opened with the current
+	// KBASE_SECRET_KEY (the key was rotated or lost): remove the account and add it again.
+	ErrSecretsUnreadable = errors.New("stored connector secrets cannot be decrypted with the current KBASE_SECRET_KEY: remove the account and add it again")
+	ErrNotConfigured     = errors.New("connector is not configured")
 )
 
 // ConnectorField describes one input of a connector's form.
@@ -249,11 +252,11 @@ func (s *ConnectorService) loadSecrets(row *domain.Connector) (map[string]string
 	}
 	plain, err := s.box.Open(row.SecretsSealed)
 	if err != nil {
-		return nil, err
+		return nil, ErrSecretsUnreadable
 	}
 	m := map[string]string{}
 	if err := json.Unmarshal(plain, &m); err != nil {
-		return nil, fmt.Errorf("connector secrets are corrupt: %w", err)
+		return nil, ErrSecretsUnreadable
 	}
 	return m, nil
 }
