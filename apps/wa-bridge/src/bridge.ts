@@ -61,10 +61,13 @@ const noopLog: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 export function toJid(to: string): string | null {
   const t = to.trim();
   if (t.includes("@")) {
-    return JID_RE.test(t) ? t : null;
+    // A phone-number JID is the international number without "+": it never starts with 0.
+    return JID_RE.test(t) && !t.startsWith("0") ? t : null;
   }
   const digits = t.replace(/[\s()+-]/g, "");
-  if (!/^\d{7,15}$/.test(digits)) {
+  // International format only (E.164 without "+"): a national number such as 0612345678 names
+  // no WhatsApp account, and a send to it can report success while nobody receives it.
+  if (!/^[1-9]\d{6,14}$/.test(digits)) {
     return null;
   }
   return `${digits}@s.whatsapp.net`;
