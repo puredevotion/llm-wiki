@@ -24,7 +24,8 @@ function intEnv(env: NodeJS.ProcessEnv, key: string, def: number, min: number, m
  * enough to resist guessing; the host defaults to loopback.
  */
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
-  const token = env["WA_BRIDGE_TOKEN"] ?? "";
+  // Trimmed like the backend trims the value it sends: a Secret created from a file ends in "\n".
+  const token = (env["WA_BRIDGE_TOKEN"] ?? "").trim();
   if (token.length < 24) {
     throw new Error("WA_BRIDGE_TOKEN is required and must be at least 24 characters");
   }

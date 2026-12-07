@@ -29,7 +29,7 @@ written to you first; do not send bulk or repetitive text.
 
 1. Build and push `apps/wa-bridge` (`docker build -t <registry>/wa-bridge:<tag> apps/wa-bridge`) and set
    the image in `deployment.yaml`.
-2. Create the Secret `wa-bridge-token` (key `token`, 24+ random characters; create it with `kubectl create secret generic` or your secret manager, never in git).
+2. Create the Secret `wa-bridge-token` (key `token`, 24+ random characters; create it with `kubectl create secret generic wa-bridge-token --from-literal=token=...` or your secret manager, never in git; surrounding whitespace is trimmed).
 3. Adjust the namespace and the kbase pod label in `networkpolicy.yaml`, then
    `kubectl apply -k deploy/k8s/whatsapp-bridge`.
 4. In kbase (Profile, connected accounts) save the `whatsapp` connector:

@@ -16,6 +16,11 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ WA_BRIDGE_TOKEN: "short" })).toThrow(/WA_BRIDGE_TOKEN/);
   });
 
+  it("trims the token, as the backend trims the value it sends (a Secret made from a file ends in a newline)", () => {
+    expect(loadConfig({ WA_BRIDGE_TOKEN: "a".repeat(30) + "\n" }).token).toBe("a".repeat(30));
+    expect(() => loadConfig({ WA_BRIDGE_TOKEN: " " + "a".repeat(22) + "\n" })).toThrow(/WA_BRIDGE_TOKEN/);
+  });
+
   it("reads overrides and validates numbers", () => {
     const c = loadConfig({ ...good, WA_BRIDGE_HOST: "0.0.0.0", WA_BRIDGE_PORT: "9000", WA_AUTH_DIR: "/x", WA_SEND_PER_MINUTE: "2", WA_BUFFER_SIZE: "10" });
     expect(c).toMatchObject({ host: "0.0.0.0", port: 9000, authDir: "/x", sendPerMinute: 2, bufferSize: 10 });
