@@ -123,7 +123,7 @@ var mailboxes = map[string]string{"": "INBOX", "inbox": "INBOX", "all": "[Gmail]
 
 func registerWorkspaceTools(server *mcpsdk.Server, o options, agentToken string) {
 	w := o.workspace
-	if w == nil {
+	if w == nil || !outboundServed(o) {
 		return
 	}
 	mcpsdk.AddTool(server, &mcpsdk.Tool{

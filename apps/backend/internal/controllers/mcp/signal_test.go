@@ -229,3 +229,23 @@ func TestSignalToolAbsentWithoutBridge(t *testing.T) {
 	}
 	var _ *mcpsdk.Tool
 }
+
+// Without the gate (legacy shared-token mode) the shared token would bypass approvals and audit,
+// so the outbound tools are not served at all.
+func TestOutboundToolsAreNotServedInLegacySharedTokenMode(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ws := &Workspace{}
+	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "legacy-token"}, logger, nil, nil, nil, nil, WithSignal(&fakeBridge{}), WithWorkspace(ws)))
+	t.Cleanup(srv.Close)
+	cs := (&gateEnv{url: srv.URL}).connect(t, "legacy-token")
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		switch tool.Name {
+		case "kb.signal", "kb.mail", "kb.calendar":
+			t.Errorf("%s must not be served without the gate", tool.Name)
+		}
+	}
+}

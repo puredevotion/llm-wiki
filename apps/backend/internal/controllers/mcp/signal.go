@@ -50,7 +50,7 @@ type SignalOutput struct {
 }
 
 func registerSignalTool(server *mcpsdk.Server, o options, agentToken string) {
-	if o.signal == nil {
+	if o.signal == nil || !outboundServed(o) {
 		return
 	}
 	bridge := o.signal

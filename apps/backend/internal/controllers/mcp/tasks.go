@@ -19,7 +19,7 @@ func WithTasks(projects *services.ProjectService, tasks *services.TaskService) O
 // ungatedTaskOptions carries the task services into the internal, ungated
 // server that runs approved calls.
 func ungatedTaskOptions(o options) []Option {
-	var out []Option
+	out := []Option{withInternal()}
 	if o.projects != nil && o.tasks != nil {
 		out = append(out, WithTasks(o.projects, o.tasks))
 	}

@@ -38,7 +38,18 @@ type options struct {
 	workspace *Workspace
 	whatsapp  *whatsappOpt
 	signal    SignalBridge
+
+	// internal marks the ungated server that runs approved calls; it is never exposed.
+	internal bool
 }
+
+// withInternal marks the internal executor server.
+func withInternal() Option { return func(o *options) { o.internal = true } }
+
+// outboundServed reports whether tools that act on the outside world (mail, calendar, Signal) may
+// be served: only behind the gate (grants, approvals, audit) or on the internal executor server.
+// In legacy shared-token mode the shared token would bypass approvals.
+func outboundServed(o options) bool { return o.gate != nil || o.internal }
 
 // WithGate turns on per-agent authentication, policy, approvals and audit.
 // Without it the handler keeps the legacy single shared bearer token.
