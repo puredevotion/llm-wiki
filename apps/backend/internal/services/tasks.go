@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -186,6 +187,18 @@ func clampList(n int) int {
 
 // ---- tasks ------------------------------------------------------------
 
+// haListRe matches a Home Assistant todo entity id.
+var haListRe = regexp.MustCompile(`^todo\.[a-z0-9_]+$`)
+
+// normalizeHAList trims and validates an optional todo entity id.
+func normalizeHAList(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v != "" && !haListRe.MatchString(v) {
+		return "", invalid("ha_list must be a Home Assistant todo entity id such as todo.house_tasks")
+	}
+	return v, nil
+}
+
 // TaskService manages tasks and their GTD board ordering.
 type TaskService struct {
 	tasks repositories.TaskRepository
@@ -210,6 +223,7 @@ type NewTask struct {
 	Context          string            `json:"context,omitempty" jsonschema:"optional GTD context, for example @home"`
 	DueAt            string            `json:"due_at,omitempty" jsonschema:"optional RFC3339 due time"`
 	ScheduledAt      string            `json:"scheduled_at,omitempty" jsonschema:"optional RFC3339 time to start"`
+	HAList           string            `json:"ha_list,omitempty" jsonschema:"optional Home Assistant todo entity id (for example todo.house_tasks); the task then syncs both ways with that list"`
 }
 
 // TaskPatch changes only the fields that are set. For optional references and
@@ -228,6 +242,7 @@ type TaskPatch struct {
 	DueAt            *string            `json:"due_at,omitempty" jsonschema:"RFC3339 due time; empty string clears"`
 	ScheduledAt      *string            `json:"scheduled_at,omitempty" jsonschema:"RFC3339 start time; empty string clears"`
 	Position         *float64           `json:"position,omitempty" jsonschema:"zero-based index inside the (new) status column"`
+	HAList           *string            `json:"ha_list,omitempty" jsonschema:"Home Assistant todo entity id; empty string stops syncing"`
 }
 
 // TaskQuery filters TaskService.List. DueBefore is RFC3339.
@@ -253,6 +268,10 @@ func (s *TaskService) Create(ctx context.Context, in NewTask) (*domain.Task, err
 	if !in.Status.Valid() {
 		return nil, invalid("status must be one of inbox, next, waiting, someday, done")
 	}
+	haList, err := normalizeHAList(in.HAList)
+	if err != nil {
+		return nil, err
+	}
 	due, err := parseTime("due_at", in.DueAt)
 	if err != nil {
 		return nil, err
@@ -272,7 +291,7 @@ func (s *TaskService) Create(ctx context.Context, in NewTask) (*domain.Task, err
 	now := s.opts.now().UTC()
 	t := &domain.Task{ID: in.ID, Title: title, Notes: in.Notes, Status: in.Status, ProjectID: in.ProjectID,
 		AssigneeActorID: in.AssigneeActorID, WaitingOnActorID: in.WaitingOnActorID, Context: in.Context,
-		DueAt: due, ScheduledAt: sched, CreatedAt: now, UpdatedAt: now}
+		DueAt: due, ScheduledAt: sched, HAList: haList, CreatedAt: now, UpdatedAt: now}
 	if t.Status == domain.TaskDone {
 		t.CompletedAt = &now
 	}
@@ -362,6 +381,11 @@ func (s *TaskService) Update(ctx context.Context, id string, patch TaskPatch) (*
 	}
 	if patch.ScheduledAt != nil {
 		if t.ScheduledAt, err = parseTime("scheduled_at", *patch.ScheduledAt); err != nil {
+			return nil, err
+		}
+	}
+	if patch.HAList != nil {
+		if t.HAList, err = normalizeHAList(*patch.HAList); err != nil {
 			return nil, err
 		}
 	}

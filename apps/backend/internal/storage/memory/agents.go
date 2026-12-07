@@ -27,6 +27,7 @@ type Store struct {
 	companyLinks map[linkKey]domain.EventLink
 	projectLinks map[linkKey]domain.EventLink
 	connectors   map[string]*domain.Connector
+	haSync       map[haSyncKey]*domain.HASyncItem
 }
 
 func NewStore() *Store {
@@ -34,7 +35,7 @@ func NewStore() *Store {
 		projects: map[string]*domain.Project{}, tasks: map[string]*domain.Task{},
 		companies: map[string]*domain.Company{}, timeline: map[string]*domain.Event{},
 		companyLinks: map[linkKey]domain.EventLink{}, projectLinks: map[linkKey]domain.EventLink{},
-		connectors: map[string]*domain.Connector{}}
+		connectors: map[string]*domain.Connector{}, haSync: map[haSyncKey]*domain.HASyncItem{}}
 }
 
 type Agents struct{ *Store }
