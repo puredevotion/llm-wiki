@@ -36,6 +36,7 @@ type options struct {
 	feeds     *services.FeedImportService
 
 	workspace *Workspace
+	whatsapp  *whatsappOpt
 }
 
 // WithGate turns on per-agent authentication, policy, approvals and audit.
@@ -115,6 +116,11 @@ func capabilityFor(tool string, args map[string]any) string {
 			return "kb.companies:read"
 		}
 		return "kb.companies:write"
+	case "kb.whatsapp":
+		if a, _ := args["action"].(string); a == waStatus || a == waMessages {
+			return "whatsapp.read"
+		}
+		return "whatsapp.send" // send and anything unknown: the stricter capability
 	case "kb.manage_identity":
 		return "kb.identity:write"
 	case "kb.mail", "kb.calendar":

@@ -101,7 +101,23 @@ var connectorDefs = []connectorDef{
 			return nil
 		},
 	},
-	{kind: "whatsapp", label: "WhatsApp", description: "Needs the Baileys bridge, which is not installed yet. Pairing (QR) will appear here."},
+	{
+		kind: "whatsapp", label: "WhatsApp", updatable: true,
+		description: "Read and send WhatsApp messages through the Baileys bridge (unofficial; use a secondary number). Pair the number by scanning the QR code.",
+		fields: []ConnectorField{
+			{Key: "bridge_url", Label: "Bridge URL", Type: "text", Required: true, Help: "For example http://wa-bridge:8787"},
+			{Key: "bridge_token", Label: "Bridge token", Type: "password", Secret: true, Required: true, Help: "The shared bearer token the bridge was started with (WA_BRIDGE_TOKEN)"},
+		},
+		validate: func(cfg, _ map[string]string) error {
+			if u, ok := cfg["bridge_url"]; ok {
+				p, err := url.Parse(u)
+				if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
+					return errors.New("bridge_url must be an http(s) URL")
+				}
+			}
+			return nil
+		},
+	},
 	{kind: "signal", label: "Signal", description: "Needs a signal-cli bridge, which is not installed yet. Linking (QR) will appear here."},
 }
 

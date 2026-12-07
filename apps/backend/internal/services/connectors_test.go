@@ -94,10 +94,37 @@ func TestListCatalogueDefaults(t *testing.T) {
 	if v := view(t, s, "gmail"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 2 {
 		t.Errorf("gmail = %+v", v)
 	}
-	for _, k := range []string{"whatsapp", "signal"} {
-		if v := view(t, s, k); v.Status != "unavailable" || v.Updatable {
-			t.Errorf("%s = %+v", k, v)
+	if v := view(t, s, "signal"); v.Status != "unavailable" || v.Updatable {
+		t.Errorf("signal = %+v", v)
+	}
+	if v := view(t, s, "whatsapp"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 2 {
+		t.Errorf("whatsapp = %+v", v)
+	}
+}
+
+func TestWhatsAppConnectorFields(t *testing.T) {
+	s, repo := newConnSvc(t, true)
+	ctx := context.Background()
+	for name, vals := range map[string]map[string]string{
+		"missing token": {"bridge_url": "http://wa-bridge:8787"},
+		"bad scheme":    {"bridge_url": "ftp://wa", "bridge_token": "0123456789abcdef"},
+		"no host":       {"bridge_url": "http://", "bridge_token": "0123456789abcdef"},
+		"unknown field": {"bridge_url": "http://wa:8787", "bridge_token": "0123456789abcdef", "x": "y"},
+	} {
+		if _, err := s.Set(ctx, "whatsapp", vals); !errors.Is(err, ErrInvalidConnectorConfig) {
+			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+	v, err := s.Set(ctx, "whatsapp", map[string]string{"bridge_url": "http://wa-bridge:8787", "bridge_token": "0123456789abcdef"})
+	if err != nil || v.Config["bridge_url"] != "http://wa-bridge:8787" || len(v.ConfiguredSecrets) != 1 || v.ConfiguredSecrets[0] != "bridge_token" {
+		t.Fatalf("set: %+v %v", v, err)
+	}
+	if bytes.Contains(repo.rows["whatsapp"].SecretsSealed, []byte("0123456789abcdef")) {
+		t.Error("token not sealed")
+	}
+	cfg, sec, err := s.Credentials(ctx, "whatsapp")
+	if err != nil || cfg["bridge_url"] != "http://wa-bridge:8787" || sec["bridge_token"] != "0123456789abcdef" {
+		t.Fatalf("credentials: %v %v %v", cfg, sec, err)
 	}
 }
 
@@ -138,7 +165,7 @@ func TestSetValidation(t *testing.T) {
 	if _, err := s.Set(ctx, "nope", nil); !errors.Is(err, ErrUnknownConnector) {
 		t.Errorf("unknown kind: %v", err)
 	}
-	if _, err := s.Set(ctx, "whatsapp", map[string]string{"x": "y"}); !errors.Is(err, ErrConnectorReadOnly) {
+	if _, err := s.Set(ctx, "signal", map[string]string{"x": "y"}); !errors.Is(err, ErrConnectorReadOnly) {
 		t.Errorf("read-only: %v", err)
 	}
 	if _, err := s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl"}); !errors.Is(err, ErrInvalidConnectorConfig) {
@@ -208,7 +235,7 @@ func TestTestRecordsStatusAndScrubsSecrets(t *testing.T) {
 	if _, _, err := s.Test(ctx, "gcalendar"); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("not configured: %v", err)
 	}
-	if _, _, err := s.Test(ctx, "whatsapp"); !errors.Is(err, ErrConnectorReadOnly) {
+	if _, _, err := s.Test(ctx, "signal"); !errors.Is(err, ErrConnectorReadOnly) {
 		t.Errorf("read-only: %v", err)
 	}
 	if _, _, err := s.Test(ctx, "nope"); !errors.Is(err, ErrUnknownConnector) {

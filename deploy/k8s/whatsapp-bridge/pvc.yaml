@@ -1,0 +1,15 @@
+# The WhatsApp session (auth state) lives here. Losing it means pairing again.
+# Treat the volume as a credential: whoever reads it can act as the linked device.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wa-bridge-data
+  namespace: kbase
+  labels:
+    app.kubernetes.io/name: wa-bridge
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName: <your class>

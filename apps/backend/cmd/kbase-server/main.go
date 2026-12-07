@@ -143,7 +143,8 @@ func run() error {
 		WithActivity(activitySvc).
 		WithTasks(projectSvc, taskSvc, overviewSvc).
 		WithFeeds(companySvc, feedSvc).
-		WithConnectors(connectorSvc)
+		WithConnectors(connectorSvc).
+		WithWhatsApp(services.NewWhatsAppService(connectorSvc))
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})

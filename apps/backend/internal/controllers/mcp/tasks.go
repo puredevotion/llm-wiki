@@ -29,6 +29,9 @@ func ungatedTaskOptions(o options) []Option {
 	if o.workspace != nil {
 		out = append(out, WithWorkspace(o.workspace))
 	}
+	if o.whatsapp != nil {
+		out = append(out, withInternalWhatsApp(o.whatsapp))
+	}
 	return out
 }
 

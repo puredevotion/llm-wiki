@@ -36,6 +36,9 @@ func (s *Server) mcpOptions() []mcpcontroller.Option {
 	if s.connectorSvc != nil {
 		opts = append(opts, mcpcontroller.WithWorkspace(mcpcontroller.NewWorkspace(s.connectorSvc)))
 	}
+	if s.whatsappSvc != nil {
+		opts = append(opts, mcpcontroller.WithWhatsApp(s.whatsappSvc))
+	}
 	if s.agents == nil || s.gateway == nil {
 		return opts
 	}

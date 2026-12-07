@@ -97,7 +97,7 @@ func TestConnectorsErrors(t *testing.T) {
 		"unknown kind put":    {"PUT", "/api/v1/connectors/nope", `{"config":{}}`, http.StatusNotFound},
 		"unknown kind delete": {"DELETE", "/api/v1/connectors/nope", "", http.StatusNotFound},
 		"unknown kind test":   {"POST", "/api/v1/connectors/nope/test", "", http.StatusNotFound},
-		"read-only put":       {"PUT", "/api/v1/connectors/whatsapp", `{"config":{}}`, http.StatusConflict},
+		"read-only put":       {"PUT", "/api/v1/connectors/signal", `{"config":{}}`, http.StatusConflict},
 		"invalid config":      {"PUT", "/api/v1/connectors/gmail", `{"config":{"user":"a@b.nl"}}`, http.StatusBadRequest},
 		"bad json":            {"PUT", "/api/v1/connectors/gmail", `{`, http.StatusBadRequest},
 		"not configured test": {"POST", "/api/v1/connectors/gcalendar/test", "", http.StatusConflict},
