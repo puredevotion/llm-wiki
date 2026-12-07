@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -80,17 +79,14 @@ func checkNotHASynced(ctx context.Context, timeSvc *services.TimelineService, id
 	if id == "" {
 		return nil
 	}
-	if strings.HasPrefix(id, "evt_ha_") {
-		return fmt.Errorf("event ids starting with evt_ha_ are reserved for events imported from Home Assistant")
+	if err := services.CheckEventWritable(id, nil); err != nil {
+		return err
 	}
 	existing, err := timeSvc.GetEvent(ctx, id)
 	if err != nil {
 		return err
 	}
-	if services.SyncsWithHA(existing) {
-		return fmt.Errorf("event %s syncs with Home Assistant and cannot be changed through this tool; ask the owner to change it", id)
-	}
-	return nil
+	return services.CheckEventWritable(id, existing)
 }
 
 type TimelineOutput struct {

@@ -176,6 +176,13 @@ func (s *SyncService) applyEventOp(ctx context.Context, op *domain.Operation) er
 		return fmt.Errorf("invalid event payload: %w", err)
 	}
 	e.ID = op.EntityID
+	existing, err := s.timeline.FindByID(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	if err := CheckEventWritable(e.ID, existing); err != nil {
+		return err
+	}
 	if e.RecordedAt.IsZero() {
 		e.RecordedAt = time.Now()
 	}

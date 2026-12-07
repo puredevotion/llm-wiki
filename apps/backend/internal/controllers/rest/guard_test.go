@@ -196,3 +196,17 @@ func TestLegacyModeRequiresSharedToken(t *testing.T) {
 		t.Errorf("no configured token must fail closed: %d", rec.Code)
 	}
 }
+
+// A machine agent holding kb.* cannot overwrite or create a Home Assistant event through the sync
+// endpoint (the next HA run would push it to the household calendar without approval).
+func TestSyncOperationsRefuseHAEventsForAgents(t *testing.T) {
+	e := newGuardEnv(t)
+	body := `{"operations":[{"id":"op-ha","entity_kind":"event","entity_id":"evt_ha_abc","operation_type":"upsert","payload":{"title":"Plumber CANCELLED"}}]}`
+	rec := serve(e.h, "POST", "/api/v1/sync/operations", "boot", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"rejected"`) {
+		t.Fatalf("HA event op must be rejected: %s", rec.Body)
+	}
+}

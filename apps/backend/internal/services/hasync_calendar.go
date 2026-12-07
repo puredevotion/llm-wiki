@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -497,4 +498,18 @@ func (s *HASyncService) createEventFromHA(ctx context.Context, entity string, lo
 // metadata.ha_calendar, or imported from Home Assistant (id prefix evt_ha_).
 func SyncsWithHA(e *domain.Event) bool {
 	return e != nil && (eventFlag(e) != "" || strings.HasPrefix(e.ID, haEventIDPrefix))
+}
+
+// CheckEventWritable refuses an agent write to event id when that event syncs with Home Assistant
+// (existing is the stored event, nil when there is none): the next sync run would change or move
+// the item in the household calendar without the owner, an approve-tier action (ADR 0004). Ids
+// with the evt_ha_ prefix are reserved for imports. Every agent-facing event writer shares it.
+func CheckEventWritable(id string, existing *domain.Event) error {
+	if strings.HasPrefix(id, haEventIDPrefix) {
+		return fmt.Errorf("event ids starting with %s are reserved for events imported from Home Assistant", haEventIDPrefix)
+	}
+	if SyncsWithHA(existing) {
+		return fmt.Errorf("event %s syncs with Home Assistant and cannot be changed this way; ask the owner to change it", id)
+	}
+	return nil
 }

@@ -192,3 +192,37 @@ func TestSyncService(t *testing.T) {
 		}
 	})
 }
+
+// An event that syncs with Home Assistant (imported evt_ha_*, or flagged with metadata.ha_calendar)
+// cannot be overwritten through the sync endpoint: the next HA run would push the edit to the
+// household calendar without approval (ADR 0004), the same rule as kb.manage_timeline.
+func TestSyncServiceRefusesHASyncedEvents(t *testing.T) {
+	flagged := &domain.Event{ID: "evt1", Title: "Vet", Metadata: map[string]any{"ha_calendar": "calendar.house_duties"}}
+	imported := &domain.Event{ID: "evt_ha_abc", Title: "Plumber"}
+	plain := &domain.Event{ID: "evt2", Title: "Notes"}
+	tRepo := &mockTimelineRepo{events: map[string]*domain.Event{"evt1": flagged, "evt_ha_abc": imported, "evt2": plain}}
+	svc := NewSyncService(&mockOpRepo{ops: map[string]*domain.Operation{}}, nil, nil, nil, tRepo, nil, nil, nil)
+	payload, _ := json.Marshal(domain.Event{Title: "Plumber CANCELLED - do not come"})
+	ops := []domain.Operation{
+		{ID: "o1", EntityKind: "event", EntityID: "evt_ha_abc", OperationType: "upsert", Payload: payload},
+		{ID: "o2", EntityKind: "event", EntityID: "evt1", OperationType: "upsert", Payload: payload},
+		{ID: "o3", EntityKind: "event", EntityID: "evt_ha_new", OperationType: "upsert", Payload: payload},
+		{ID: "o4", EntityKind: "event", EntityID: "evt2", OperationType: "upsert", Payload: payload},
+	}
+	results, err := svc.ProcessBatch(context.Background(), domain.SyncBatch{Operations: ops})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.OperationStatus{domain.OperationRejected, domain.OperationRejected, domain.OperationRejected, domain.OperationApplied}
+	for i, r := range results {
+		if r.Status != want[i] {
+			t.Errorf("op %s: status %s, want %s", r.ID, r.Status, want[i])
+		}
+	}
+	if tRepo.events["evt_ha_abc"].Title != "Plumber" || tRepo.events["evt1"].Title != "Vet" {
+		t.Fatalf("HA-synced event overwritten: %q %q", tRepo.events["evt_ha_abc"].Title, tRepo.events["evt1"].Title)
+	}
+	if _, ok := tRepo.events["evt_ha_new"]; ok {
+		t.Fatal("evt_ha_ id created through sync")
+	}
+}
