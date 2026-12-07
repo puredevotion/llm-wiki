@@ -42,8 +42,9 @@ func serverOptions(instructions string) *mcpsdk.ServerOptions {
 }
 
 // toolAnnotations returns explicit hints for a kb tool. The spec defaults
-// destructiveHint and openWorldHint to true, so both are always set. kb tools
-// only add data (never delete) and talk only to the local knowledge base.
+// destructiveHint and openWorldHint to true, so both are always set. Knowledge-base
+// tools only add data (never delete) and talk only to the local knowledge base;
+// connector tools use connectorAnnotations instead.
 func toolAnnotations(title string, readOnly bool) *mcpsdk.ToolAnnotations {
 	no := false
 	return &mcpsdk.ToolAnnotations{
@@ -53,4 +54,15 @@ func toolAnnotations(title string, readOnly bool) *mcpsdk.ToolAnnotations {
 		IdempotentHint:  readOnly,
 		OpenWorldHint:   &no,
 	}
+}
+
+// connectorAnnotations returns the hints for a connector tool: it reaches the outside world
+// (openWorldHint), and destructive says whether it can change or remove existing items there
+// (calendar update and delete). Sending mail or messages only adds, which is not destructive.
+func connectorAnnotations(title string, destructive bool) *mcpsdk.ToolAnnotations {
+	a := toolAnnotations(title, false)
+	yes := true
+	a.OpenWorldHint = &yes
+	a.DestructiveHint = &destructive
+	return a
 }
