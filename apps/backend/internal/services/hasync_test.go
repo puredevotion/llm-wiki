@@ -152,8 +152,10 @@ func (f *fakeHA) CalendarEvents(_ context.Context, entity string, start, end tim
 func (f *fakeHA) toCal(uid string, ev homeassistant.NewCalendarEvent) homeassistant.CalendarEvent {
 	out := homeassistant.CalendarEvent{UID: uid, Summary: ev.Summary, Description: ev.Description, Location: ev.Location}
 	if ev.AllDay {
-		out.Start = homeassistant.CalendarTime{Date: ev.Start.In(f.loc).Format("2006-01-02")}
-		out.End = homeassistant.CalendarTime{Date: ev.End.In(f.loc).Format("2006-01-02")}
+		// As the real client: dates in HA's zone, the end at least the day after the start.
+		sd, ed := homeassistant.AllDayDates(ev.Start, ev.End, f.loc)
+		out.Start = homeassistant.CalendarTime{Date: sd}
+		out.End = homeassistant.CalendarTime{Date: ed}
 	} else {
 		out.Start = homeassistant.CalendarTime{DateTime: ev.Start.In(f.loc).Format(time.RFC3339)}
 		out.End = homeassistant.CalendarTime{DateTime: ev.End.In(f.loc).Format(time.RFC3339)}

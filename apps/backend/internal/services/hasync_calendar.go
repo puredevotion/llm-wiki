@@ -76,6 +76,20 @@ func calendarEventHash(ev homeassistant.CalendarEvent, start, end time.Time) str
 	return calendarHash(ev.Summary, ev.Description, ev.Location, start, end, ev.AllDay())
 }
 
+// pushedHAHash is the hash of an event as Home Assistant reports it back after kbase wrote it:
+// an all-day span becomes dates read at midnight in loc (see homeassistant.AllDayDates). Storing
+// it as the snapshot keeps that normalisation from looking like an edit in Home Assistant.
+func pushedHAHash(e *domain.Event, loc *time.Location) string {
+	n := newCalendarEvent(e)
+	start, end := n.Start, n.End
+	if n.AllDay {
+		sd, ed := homeassistant.AllDayDates(start, end, loc)
+		start, _ = time.ParseInLocation(time.DateOnly, sd, loc)
+		end, _ = time.ParseInLocation(time.DateOnly, ed, loc)
+	}
+	return calendarHash(n.Summary, n.Description, n.Location, start, end, n.AllDay)
+}
+
 func newCalendarEvent(e *domain.Event) homeassistant.NewCalendarEvent {
 	start, end, _ := eventSpan(e)
 	return homeassistant.NewCalendarEvent{Summary: e.Title, Description: e.Body, Location: metaString(e, "location"),
@@ -372,8 +386,8 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 				return false
 			}
 		}
-		h := eventHash(&upd)
-		if calendarEventHash(ev, haStart, haEnd) != h {
+		pushed := pushedHAHash(&upd, loc)
+		if calendarEventHash(ev, haStart, haEnd) != pushed {
 			if err := c.UpdateCalendarEvent(ctx, entity, ev.UID, newCalendarEvent(&upd)); err != nil {
 				fail("adopt in Home Assistant", err)
 				return false
@@ -381,7 +395,7 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		}
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = ev.UID
-		save(h, h)
+		save(eventHash(&upd), pushed)
 	case ActCreateInHA:
 		uid, err := c.CreateCalendarEvent(ctx, entity, newCalendarEvent(e))
 		if err != nil {
@@ -390,8 +404,7 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		}
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = uid
-		h := eventHash(e)
-		save(h, h)
+		save(eventHash(e), pushedHAHash(e, loc))
 	case ActPushToHA:
 		if err := c.UpdateCalendarEvent(ctx, entity, ev.UID, newCalendarEvent(e)); err != nil {
 			fail("push to Home Assistant", err)
@@ -399,8 +412,7 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		}
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = ev.UID
-		h := eventHash(e)
-		save(h, h)
+		save(eventHash(e), pushedHAHash(e, loc))
 	case ActPullToKB:
 		upd := *e
 		if title := strings.TrimSpace(ev.Summary); title != "" {

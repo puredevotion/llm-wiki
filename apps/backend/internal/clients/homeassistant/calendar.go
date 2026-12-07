@@ -90,10 +90,10 @@ func (n NewCalendarEvent) validate() error {
 	return nil
 }
 
-// allDayDates returns the start and (exclusive) end date of an all-day event in loc. The end is
+// AllDayDates returns the start and (exclusive) end date of an all-day event in loc. The end is
 // at least the day after the start: a 24-hour span across the DST fall-back day would otherwise
 // end on the start date, and Home Assistant rejects a zero-length all-day event.
-func allDayDates(start, end time.Time, loc *time.Location) (string, string) {
+func AllDayDates(start, end time.Time, loc *time.Location) (string, string) {
 	s, e := start.In(loc), end.In(loc)
 	sd := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, loc)
 	ed := time.Date(e.Year(), e.Month(), e.Day(), 0, 0, 0, 0, loc)
@@ -165,7 +165,7 @@ func (c *Client) CreateCalendarEvent(ctx context.Context, entity string, ev NewC
 	}
 	data := map[string]any{"entity_id": entity, "summary": strings.TrimSpace(ev.Summary)}
 	if ev.AllDay {
-		data["start_date"], data["end_date"] = allDayDates(ev.Start, ev.End, loc)
+		data["start_date"], data["end_date"] = AllDayDates(ev.Start, ev.End, loc)
 	} else {
 		data["start_date_time"] = ev.Start.In(loc).Format("2006-01-02 15:04:05")
 		data["end_date_time"] = ev.End.In(loc).Format("2006-01-02 15:04:05")
@@ -209,7 +209,7 @@ func (c *Client) UpdateCalendarEvent(ctx context.Context, entity, uid string, ev
 	}
 	event := map[string]any{"summary": strings.TrimSpace(ev.Summary), "description": ev.Description, "location": ev.Location}
 	if ev.AllDay {
-		event["dtstart"], event["dtend"] = allDayDates(ev.Start, ev.End, loc)
+		event["dtstart"], event["dtend"] = AllDayDates(ev.Start, ev.End, loc)
 	} else {
 		event["dtstart"] = ev.Start.In(loc).Format("2006-01-02T15:04:05")
 		event["dtend"] = ev.End.In(loc).Format("2006-01-02T15:04:05")
