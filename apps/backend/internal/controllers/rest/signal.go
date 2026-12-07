@@ -55,6 +55,10 @@ func (s *Server) signalQR(w http.ResponseWriter, r *http.Request, _ *domain.Agen
 			http.Error(w, "signal connector settings are invalid: check the bridge URL and number", http.StatusBadRequest)
 			return
 		}
+		if errors.Is(err, services.ErrSecretKeyMissing) {
+			http.Error(w, "signal connector secrets cannot be read: KBASE_SECRET_KEY is not set", http.StatusServiceUnavailable)
+			return
+		}
 		s.logger.Error("signal link qr failed", "error", err)
 		http.Error(w, "signal bridge unavailable or already linked", http.StatusBadGateway)
 		return

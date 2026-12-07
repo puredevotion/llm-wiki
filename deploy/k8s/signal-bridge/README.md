@@ -39,7 +39,8 @@ hour and every send needs human approval), and expect to re-link occasionally.
 2. On the Signal card press Link device (it loads `GET /api/v1/connectors/signal/qr`) and in Signal on your phone choose
    Settings, Linked devices, Link new device, and scan it. The code changes on every request and is
    short-lived; press New code if it expires.
-3. Press Test: it calls `/v1/about` and should show "connection ok".
+3. Press Test: it calls `/v1/about` and `/v1/accounts`, and shows "connection ok" only when the
+   bridge answers and the configured number is linked there.
 4. Give agents access with grants: `signal.read` at `allow`, `signal.send` at `approve`. `kb.*` and
    wildcard read grants do not cover them on purpose (inbound messages are untrusted).
 
@@ -50,7 +51,9 @@ hour and every send needs human approval), and expect to re-link occasionally.
 - Auth: human principal with `admin.connectors:manage` (Bearer). Machine agents get 403.
 - 200: `image/png` body, headers `Cache-Control: no-store`, `Pragma: no-cache`. Use it as an
   `<img>` source via a fetch with the Authorization header (blob URL); never cache or persist it.
+- 400: stored settings invalid (check the Bridge URL and number).
 - 409: Signal connector not configured (save the Bridge URL and number first).
+- 503: a stored secret cannot be read because `KBASE_SECRET_KEY` is not set.
 - 502: bridge unreachable, or the account is already linked (the bridge returns no QR then).
 - 401/403: not logged in / not a human.
 
