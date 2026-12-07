@@ -146,3 +146,21 @@ func (c *Client) todoService(ctx context.Context, service string, data map[strin
 	}
 	return c.do(ctx, http.MethodPost, "/api/services/todo/"+service, body, nil)
 }
+
+// todoFeatureSetDescription is TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM.
+const todoFeatureSetDescription = 64
+
+// TodoSupportsDescription reports whether a todo entity accepts item descriptions. Lists without
+// the feature (for example the built-in Shopping List) reject any add or update that carries a
+// description.
+func (c *Client) TodoSupportsDescription(ctx context.Context, entity string) (bool, error) {
+	if err := checkTodoEntity(entity); err != nil {
+		return false, err
+	}
+	st, err := c.State(ctx, entity)
+	if err != nil {
+		return false, err
+	}
+	f, _ := st.Attributes["supported_features"].(float64)
+	return int(f)&todoFeatureSetDescription != 0, nil
+}

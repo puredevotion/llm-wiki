@@ -60,4 +60,38 @@ func HASyncContract(t *testing.T, repo repositories.HASyncRepository) {
 	if ev, _ := repo.List(ctx, domain.HASyncEvent); len(ev) != 1 {
 		t.Errorf("kinds must be separate: %+v", ev)
 	}
+
+	// Unlinked items.
+	if got, err := repo.ListUnlinked(ctx, domain.HASyncTask); err != nil || len(got) != 0 {
+		t.Fatalf("empty unlinked: %v %v", got, err)
+	}
+	for _, u := range []*domain.HASyncUnlinked{
+		{Kind: domain.HASyncTask, HAEntity: "todo.b", HAUID: "u1", KBID: "t1", UnlinkedAt: at},
+		{Kind: domain.HASyncTask, HAEntity: "todo.a", HAUID: "u2", KBID: "t2"},
+		{Kind: domain.HASyncEvent, HAEntity: "calendar.a", HAUID: "c1", KBID: "e1"},
+	} {
+		if err := repo.SaveUnlinked(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Upsert replaces the kbase id.
+	if err := repo.SaveUnlinked(ctx, &domain.HASyncUnlinked{Kind: domain.HASyncTask, HAEntity: "todo.b", HAUID: "u1", KBID: "t9", UnlinkedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	un, err := repo.ListUnlinked(ctx, domain.HASyncTask)
+	if err != nil || len(un) != 2 || un[0].HAEntity != "todo.a" || un[1].KBID != "t9" || !un[1].UnlinkedAt.Equal(at) || !un[0].UnlinkedAt.IsZero() {
+		t.Fatalf("unlinked: %+v %v", un, err)
+	}
+	if err := repo.DeleteUnlinked(ctx, domain.HASyncTask, "todo.b", "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteUnlinked(ctx, domain.HASyncTask, "todo.b", "nope"); err != nil {
+		t.Errorf("deleting a missing unlinked row must not fail: %v", err)
+	}
+	if un, _ = repo.ListUnlinked(ctx, domain.HASyncTask); len(un) != 1 || un[0].HAUID != "u2" {
+		t.Errorf("after delete: %+v", un)
+	}
+	if ev, _ := repo.ListUnlinked(ctx, domain.HASyncEvent); len(ev) != 1 {
+		t.Errorf("unlinked kinds must be separate: %+v", ev)
+	}
 }

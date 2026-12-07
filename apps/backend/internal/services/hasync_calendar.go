@@ -96,6 +96,11 @@ func (s *HASyncService) syncCalendar(ctx context.Context, c HAClient, rep *HASyn
 		rep.fail("list event mappings: %v", err)
 		return
 	}
+	unlinked, err := s.repo.ListUnlinked(ctx, domain.HASyncEvent)
+	if err != nil {
+		rep.fail("list unlinked events: %v", err)
+		return
+	}
 	all, err := s.events.FetchTimeline(ctx, nil, nil, calendarFetchLimit)
 	if err != nil {
 		rep.fail("list events: %v", err)
@@ -112,20 +117,36 @@ func (s *HASyncService) syncCalendar(ctx context.Context, c HAClient, rep *HASyn
 			entities[f] = true
 		}
 	}
+	failed := map[string]bool{}
 	for _, sn := range snaps {
 		entities[sn.HAEntity] = true
 		if _, ok := eventByID[sn.KBID]; !ok {
 			// An old mapped event can fall out of the newest-N fetch; look it up by id.
 			e, err := s.events.GetEvent(ctx, sn.KBID)
 			if err != nil {
+				// One unreadable row must not stop every calendar: this item is skipped below.
 				rep.fail("event %s: load: %v", sn.KBID, err)
-				return
+				failed[sn.KBID] = true
+				continue
 			}
 			if e != nil {
 				eventByID[e.ID] = e
 			}
 		}
 	}
+	// Unflagged or moved events stop syncing first, so a moved event is created in its new calendar
+	// in the same run. Nothing is changed in Home Assistant.
+	live := snaps[:0:0]
+	for _, sn := range snaps {
+		if e := eventByID[sn.KBID]; e != nil && eventFlag(e) != sn.HAEntity {
+			if u := s.unlink(ctx, rep, domain.HASyncEvent, sn, now); u != nil {
+				unlinked = append(unlinked, u)
+				continue
+			}
+		}
+		live = append(live, sn)
+	}
+	snaps = live
 	names := make([]string, 0, len(entities))
 	for e := range entities {
 		names = append(names, e)
@@ -137,11 +158,11 @@ func (s *HASyncService) syncCalendar(ctx context.Context, c HAClient, rep *HASyn
 	}
 	sort.Slice(events, func(i, j int) bool { return events[i].ID < events[j].ID })
 	for _, entity := range names {
-		s.syncCalendarEntity(ctx, c, entity, events, snaps, winStart, winEnd, rep, now)
+		s.syncCalendarEntity(ctx, c, entity, events, snaps, unlinked, failed, winStart, winEnd, rep, now)
 	}
 }
 
-func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, entity string, events []*domain.Event, snaps []*domain.HASyncItem, winStart, winEnd time.Time, rep *HASyncReport, now time.Time) {
+func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, entity string, events []*domain.Event, snaps []*domain.HASyncItem, unlinked []*domain.HASyncUnlinked, failed map[string]bool, winStart, winEnd time.Time, rep *HASyncReport, now time.Time) {
 	loc, err := c.HALocation(ctx)
 	if err != nil {
 		rep.fail("calendar %s: time zone: %v", entity, err)
@@ -176,22 +197,29 @@ func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, enti
 	usedUID := map[string]bool{}
 	inWindow := func(t time.Time) bool { return !t.Before(winStart) && t.Before(winEnd) }
 
+	// 0. unlinked events are never imported again (events outside the listed window cannot be
+	// told apart from deleted ones, so they are kept); they are linked back when their event is
+	// flagged for this calendar again.
+	relink := map[string]string{} // kbase id -> uid
+	for _, u := range unlinked {
+		if u.HAEntity == entity {
+			usedUID[u.HAUID] = true
+			relink[u.KBID] = u.HAUID
+		}
+	}
+
 	// 1. events that were synced before.
 	for _, sn := range snaps {
 		if sn.HAEntity != entity {
 			continue
 		}
 		usedUID[sn.HAUID] = true
-		if recurring[sn.HAUID] {
-			continue // the item became part of a series: leave both sides alone
+		if recurring[sn.HAUID] || failed[sn.KBID] {
+			continue // part of a series, or unreadable this run: leave both sides alone
 		}
 		e := eventByID[sn.KBID]
 		if e != nil && eventFlag(e) != entity {
-			rep.inc(domain.HASyncEvent, ActDropMapping)
-			if err := s.repo.Delete(ctx, domain.HASyncEvent, sn.KBID); err != nil {
-				rep.fail("event %s: unlink: %v", sn.KBID, err)
-			}
-			continue
+			continue // unflagged or moved, but the unlink could not be stored: wait for a later run
 		}
 		ev, haOK := haByUID[sn.HAUID]
 		if e != nil && !haOK {
@@ -213,16 +241,26 @@ func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, enti
 		}
 		var ev homeassistant.CalendarEvent
 		haOK := false
-		for _, cand := range haByUID {
-			cs, _, err := cand.Times(loc)
-			if err == nil && !usedUID[cand.UID] && cs.Equal(start) && strings.EqualFold(strings.TrimSpace(cand.Summary), strings.TrimSpace(e.Title)) {
-				ev, haOK = cand, true
-				usedUID[cand.UID] = true
-				break
+		uid, relinked := relink[e.ID]
+		if relinked {
+			ev, haOK = haByUID[uid]
+		}
+		if !haOK {
+			for _, cand := range sortedEvents(haByUID) {
+				cs, _, err := cand.Times(loc)
+				if err == nil && !usedUID[cand.UID] && cs.Equal(start) && strings.EqualFold(strings.TrimSpace(cand.Summary), strings.TrimSpace(e.Title)) {
+					ev, haOK = cand, true
+					usedUID[cand.UID] = true
+					break
+				}
 			}
 		}
 		sn := &domain.HASyncItem{Kind: domain.HASyncEvent, KBID: e.ID, HAEntity: entity, HAUID: ev.UID}
-		s.doEvent(ctx, c, entity, loc, e, ev, haOK, sn, false, rep, now)
+		if s.doEvent(ctx, c, entity, loc, e, ev, haOK, sn, false, rep, now) && relinked {
+			if err := s.repo.DeleteUnlinked(ctx, domain.HASyncEvent, entity, uid); err != nil {
+				rep.fail("event %s: relink: %v", e.ID, err)
+			}
+		}
 	}
 	// 3. Home Assistant events kbase does not know yet.
 	uids := make([]string, 0, len(haByUID))
@@ -238,14 +276,24 @@ func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, enti
 	}
 }
 
-func eventSide(e *domain.Event, now time.Time) SyncSide {
+// sortedEvents returns the events in uid order, so adoption is deterministic.
+func sortedEvents(m map[string]homeassistant.CalendarEvent) []homeassistant.CalendarEvent {
+	out := make([]homeassistant.CalendarEvent, 0, len(m))
+	for _, ev := range m {
+		out = append(out, ev)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
+	return out
+}
+
+func eventSide(e *domain.Event) SyncSide {
 	if e == nil {
 		return SyncSide{}
 	}
-	return SyncSide{Present: true, Hash: eventHash(e), At: now}
+	return SyncSide{Present: true, Hash: eventHash(e)}
 }
 
-func calendarSide(ev homeassistant.CalendarEvent, ok bool, loc *time.Location, now time.Time) (SyncSide, time.Time, time.Time) {
+func calendarSide(ev homeassistant.CalendarEvent, ok bool, loc *time.Location) (SyncSide, time.Time, time.Time) {
 	if !ok {
 		return SyncSide{}, time.Time{}, time.Time{}
 	}
@@ -253,30 +301,38 @@ func calendarSide(ev homeassistant.CalendarEvent, ok bool, loc *time.Location, n
 	if err != nil {
 		return SyncSide{}, time.Time{}, time.Time{}
 	}
-	return SyncSide{Present: true, Hash: calendarEventHash(ev, start, end), At: now}, start, end
+	return SyncSide{Present: true, Hash: calendarEventHash(ev, start, end)}, start, end
 }
 
-// doEvent reconciles one event. known says the snapshot is real; otherwise the item was never
-// synced (Reconcile gets nil).
-func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, loc *time.Location, e *domain.Event, ev homeassistant.CalendarEvent, haOK bool, sn *domain.HASyncItem, known bool, rep *HASyncReport, now time.Time) {
-	haSide, haStart, haEnd := calendarSide(ev, haOK, loc, now)
+// doEvent reconciles one event and reports whether the mapping was saved. known says the
+// snapshot is real; otherwise the item was never synced (Reconcile gets nil).
+func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, loc *time.Location, e *domain.Event, ev homeassistant.CalendarEvent, haOK bool, sn *domain.HASyncItem, known bool, rep *HASyncReport, now time.Time) bool {
+	haSide, haStart, haEnd := calendarSide(ev, haOK, loc)
 	var snap *domain.HASyncItem
 	if known {
 		snap = sn
 	}
 	if e != nil {
 		if _, _, ok := eventSpan(e); !ok {
-			return
+			return false
 		}
 	}
-	act := Reconcile(eventSide(e, now), haSide, snap)
+	act := Reconcile(eventSide(e), haSide, snap)
+	note := ""
+	if isConflict(eventSide(e), haSide, snap) {
+		note = conflictNote(now, ev.Summary, ev.Description)
+		s.logger.WarnContext(ctx, "home assistant sync: conflict, kbase kept", "kind", domain.HASyncEvent, "kb_id", sn.KBID)
+	}
+	saved := false
 	fail := func(what string, err error) { rep.fail("event %s: %s: %v", sn.KBID, what, err) }
 	save := func(kbHash, haHash string) {
 		sn.KBHash, sn.HAHash, sn.KBUpdatedAt, sn.HAObservedAt, sn.LastSyncedAt = kbHash, haHash, now, now, now
-		sn.State, sn.Note = domain.HASyncSynced, ""
+		sn.State, sn.Note = domain.HASyncSynced, note
 		if err := s.repo.Save(ctx, sn); err != nil {
 			fail("save mapping", err)
+			return
 		}
+		saved = true
 	}
 	switch act {
 	case ActNone:
@@ -288,11 +344,39 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = ev.UID
 		save(eventHash(e), calendarEventHash(ev, haStart, haEnd))
+	case ActAdopt:
+		// Fill empty kbase fields from Home Assistant, then make Home Assistant match kbase; a
+		// field set on both sides keeps the kbase value.
+		upd := *e
+		upd.Metadata = cloneMeta(e.Metadata)
+		changed := false
+		if strings.TrimSpace(upd.Body) == "" && strings.TrimSpace(ev.Description) != "" {
+			upd.Body, changed = ev.Description, true
+		}
+		if strings.TrimSpace(metaString(e, "location")) == "" && strings.TrimSpace(ev.Location) != "" {
+			upd.Metadata["location"], changed = ev.Location, true
+		}
+		if changed {
+			if err := s.events.RecordEvent(ctx, &upd); err != nil {
+				fail("adopt into kbase", err)
+				return false
+			}
+		}
+		h := eventHash(&upd)
+		if calendarEventHash(ev, haStart, haEnd) != h {
+			if err := c.UpdateCalendarEvent(ctx, entity, ev.UID, newCalendarEvent(&upd)); err != nil {
+				fail("adopt in Home Assistant", err)
+				return false
+			}
+		}
+		rep.inc(domain.HASyncEvent, act)
+		sn.HAUID = ev.UID
+		save(h, h)
 	case ActCreateInHA:
 		uid, err := c.CreateCalendarEvent(ctx, entity, newCalendarEvent(e))
 		if err != nil {
 			fail("create in Home Assistant", err)
-			return
+			return false
 		}
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = uid
@@ -301,7 +385,7 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 	case ActPushToHA:
 		if err := c.UpdateCalendarEvent(ctx, entity, ev.UID, newCalendarEvent(e)); err != nil {
 			fail("push to Home Assistant", err)
-			return
+			return false
 		}
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = ev.UID
@@ -309,7 +393,10 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		save(h, h)
 	case ActPullToKB:
 		upd := *e
-		upd.Title, upd.Body = strings.TrimSpace(ev.Summary), ev.Description
+		if title := strings.TrimSpace(ev.Summary); title != "" {
+			upd.Title = title
+		}
+		upd.Body = ev.Description
 		st, en := haStart, haEnd
 		upd.StartsAt, upd.EndsAt = &st, &en
 		upd.Metadata = cloneMeta(e.Metadata)
@@ -321,12 +408,13 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		}
 		if err := s.events.RecordEvent(ctx, &upd); err != nil {
 			fail("pull into kbase", err)
-			return
+			return false
 		}
 		rep.inc(domain.HASyncEvent, act)
 		sn.HAUID = ev.UID
 		save(eventHash(&upd), calendarEventHash(ev, haStart, haEnd))
 	}
+	return saved
 }
 
 func cloneMeta(m map[string]any) map[string]any {
@@ -358,6 +446,19 @@ func (s *HASyncService) createEventFromHA(ctx context.Context, entity string, lo
 	}
 	e := &domain.Event{ID: haEventID(entity, ev.UID), Kind: domain.EventMeeting, Title: title, Body: ev.Description,
 		StartsAt: &start, EndsAt: &end, RecordedAt: now, Metadata: meta}
+	// Never overwrite an existing kbase event: one with this id that is not synced was unlinked
+	// earlier (or re-recorded without the flag). Remember the item as unlinked instead.
+	existing, err := s.events.GetEvent(ctx, e.ID)
+	if err != nil {
+		rep.fail("calendar %s/%s: check existing: %v", entity, ev.UID, err)
+		return
+	}
+	if existing != nil {
+		if err := s.repo.SaveUnlinked(ctx, &domain.HASyncUnlinked{Kind: domain.HASyncEvent, HAEntity: entity, HAUID: ev.UID, KBID: e.ID, UnlinkedAt: now}); err != nil {
+			rep.fail("calendar %s/%s: unlink: %v", entity, ev.UID, err)
+		}
+		return
+	}
 	if err := s.events.RecordEvent(ctx, e); err != nil {
 		rep.fail("calendar %s/%s: create in kbase: %v", entity, ev.UID, err)
 		return

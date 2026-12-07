@@ -21,15 +21,22 @@ import (
 //
 // Only flagged items sync: a task with ha_list (a todo entity) and a timeline event with
 // metadata.ha_calendar (a calendar entity). Changes are detected by content hash against a snapshot
-// kept per item (Home Assistant has no modified time for todo items). When both sides changed since
-// the last sync the later change wins; a deletion on one side is marked and surfaced, never
-// propagated (the client interface below has no delete on purpose). Completed status syncs both
-// ways like any other field. Recurring calendar events are skipped entirely.
+// kept per item (Home Assistant has no modified time for todo items, so the time of a change there
+// is unknown). When both sides changed since the last sync kbase wins, for tasks and events alike,
+// and the Home Assistant version that lost is kept in the mapping note. A deletion on one side is
+// marked and surfaced, never propagated (the client interface below has no delete on purpose).
+// Unflagging an item, or moving it to another list or calendar, leaves its Home Assistant item
+// alone and remembers it as unlinked, so it is never imported back as a duplicate. Adopting an
+// existing item (same title) only fills fields that are empty on one side. Completed status syncs
+// both ways like any other field. Recurring calendar events are skipped entirely.
 
 // HAClient is the part of the Home Assistant client the sync uses. It deliberately offers no
 // delete: removing an item on one side must never silently remove it on the other.
 type HAClient interface {
 	TodoItems(ctx context.Context, entity string) ([]homeassistant.TodoItem, error)
+	// TodoSupportsDescription reports whether the list accepts item descriptions (the built-in
+	// Shopping List does not, and rejects any call that carries one).
+	TodoSupportsDescription(ctx context.Context, entity string) (bool, error)
 	AddTodoItem(ctx context.Context, entity, summary, description string) (string, error)
 	UpdateTodoItem(ctx context.Context, entity, uid string, u homeassistant.TodoUpdate) error
 	CalendarEvents(ctx context.Context, entity string, start, end time.Time) ([]homeassistant.CalendarEvent, error)
@@ -52,12 +59,11 @@ type HAEventStore interface {
 
 // ---- pure reconcile ------------------------------------------------------
 
-// SyncSide is what the sync sees of one side of an item: whether it exists, a hash of its synced
-// content, and when it last changed (kbase updated_at, or the time the sync observed the change).
+// SyncSide is what the sync sees of one side of an item: whether it exists and a hash of its
+// synced content.
 type SyncSide struct {
 	Present bool
 	Hash    string
-	At      time.Time
 }
 
 // SyncAction is what to do for one item.
@@ -73,9 +79,10 @@ const (
 	ActMarkKBDeleted            // gone in kbase: mark and surface, keep the HA item
 	ActMarkHADeleted            // gone in Home Assistant: mark and surface, keep the kbase item
 	ActDropMapping              // gone on both sides: forget the mapping
+	ActAdopt                    // never synced, both exist and differ: fill empty fields, overwrite nothing
 )
 
-var actionNames = [...]string{"none", "create_in_ha", "create_in_kb", "push_to_ha", "pull_to_kb", "rebaseline", "mark_kb_deleted", "mark_ha_deleted", "drop_mapping"}
+var actionNames = [...]string{"none", "create_in_ha", "create_in_kb", "push_to_ha", "pull_to_kb", "rebaseline", "mark_kb_deleted", "mark_ha_deleted", "drop_mapping", "adopt"}
 
 func (a SyncAction) String() string {
 	if a < 0 || int(a) >= len(actionNames) {
@@ -88,7 +95,9 @@ func (a SyncAction) String() string {
 // (nil when the item was never synced). It has no side effects.
 //
 // A deletion is never propagated: it becomes a mark that stays until the owner resolves it. When
-// both sides changed to different content the side with the later At wins; a tie goes to kbase.
+// both sides changed to different content kbase wins (Home Assistant has no modified time, so
+// there is no later change to pick). Two items that were never synced are adopted: only fields
+// empty on one side are filled.
 func Reconcile(kb, ha SyncSide, snap *domain.HASyncItem) SyncAction {
 	if snap == nil {
 		switch {
@@ -96,7 +105,7 @@ func Reconcile(kb, ha SyncSide, snap *domain.HASyncItem) SyncAction {
 			if kb.Hash == ha.Hash {
 				return ActRebaseline
 			}
-			return latestWins(kb, ha)
+			return ActAdopt
 		case kb.Present:
 			return ActCreateInHA
 		case ha.Present:
@@ -127,14 +136,23 @@ func Reconcile(kb, ha SyncSide, snap *domain.HASyncItem) SyncAction {
 	case kb.Hash == ha.Hash:
 		return ActRebaseline
 	}
-	return latestWins(kb, ha)
+	return ActPushToHA // conflict: kbase wins
 }
 
-func latestWins(kb, ha SyncSide) SyncAction {
-	if ha.At.After(kb.At) {
-		return ActPullToKB
+// isConflict reports whether both sides changed to different content since the last sync.
+func isConflict(kb, ha SyncSide, snap *domain.HASyncItem) bool {
+	return snap != nil && snap.State == domain.HASyncSynced && kb.Present && ha.Present &&
+		kb.Hash != snap.KBHash && ha.Hash != snap.HAHash && kb.Hash != ha.Hash
+}
+
+// conflictNote records the Home Assistant version that lost a conflict.
+func conflictNote(now time.Time, summary, description string) string {
+	n := fmt.Sprintf("conflict at %s: both sides changed, kbase kept; Home Assistant had %q / %q",
+		now.UTC().Format(time.RFC3339), summary, description)
+	if len(n) > 1000 {
+		n = n[:1000]
 	}
-	return ActPushToHA
+	return n
 }
 
 // contentHash hashes already-normalised parts.
@@ -147,21 +165,25 @@ func contentHash(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-// todoHash is the hash of what a task and a todo item share: title, notes and done.
-func todoHash(title, notes string, done bool) string {
+// todoHash is the hash of what a task and a todo item share: title, notes (only when the list
+// supports descriptions) and done.
+func todoHash(title, notes string, done, desc bool) string {
 	d := "0"
 	if done {
 		d = "1"
 	}
+	if !desc {
+		notes = ""
+	}
 	return contentHash(strings.TrimSpace(title), strings.TrimSpace(notes), d)
 }
 
-func taskHash(t *domain.Task) string {
-	return todoHash(t.Title, t.Notes, t.Status == domain.TaskDone)
+func taskHash(t *domain.Task, desc bool) string {
+	return todoHash(t.Title, t.Notes, t.Status == domain.TaskDone, desc)
 }
 
-func todoItemHash(it homeassistant.TodoItem) string {
-	return todoHash(it.Summary, it.Description, it.Status == homeassistant.TodoCompleted)
+func todoItemHash(it homeassistant.TodoItem, desc bool) string {
+	return todoHash(it.Summary, it.Description, it.Status == homeassistant.TodoCompleted, desc)
 }
 
 // ---- service -------------------------------------------------------------
@@ -331,6 +353,25 @@ func (s *HASyncService) mark(ctx context.Context, rep *HASyncReport, kind string
 	}
 }
 
+// unlink stops syncing an item whose kbase side was unflagged or moved: the Home Assistant item is
+// left alone and remembered, so it is never imported back as a duplicate. The mapping is only
+// removed once the unlinked row is stored.
+// It returns the unlinked row, or nil when it could not be stored (the mapping then stays, so the
+// item is neither synced nor imported until a later run succeeds).
+func (s *HASyncService) unlink(ctx context.Context, rep *HASyncReport, kind string, sn *domain.HASyncItem, now time.Time) *domain.HASyncUnlinked {
+	rep.inc(kind, ActDropMapping)
+	u := &domain.HASyncUnlinked{Kind: kind, HAEntity: sn.HAEntity, HAUID: sn.HAUID, KBID: sn.KBID, UnlinkedAt: now}
+	if err := s.repo.SaveUnlinked(ctx, u); err != nil {
+		rep.fail("%s %s: unlink: %v", kind, sn.KBID, err)
+		return nil
+	}
+	if err := s.repo.Delete(ctx, kind, sn.KBID); err != nil {
+		rep.fail("%s %s: unlink: %v", kind, sn.KBID, err)
+		return nil
+	}
+	return u
+}
+
 func (s *HASyncService) drop(ctx context.Context, rep *HASyncReport, kind string, sn *domain.HASyncItem) {
 	rep.inc(kind, ActDropMapping)
 	if err := s.repo.Delete(ctx, kind, sn.KBID); err != nil {
@@ -351,6 +392,28 @@ func (s *HASyncService) syncTasks(ctx context.Context, c HAClient, rep *HASyncRe
 		rep.fail("list task mappings: %v", err)
 		return
 	}
+	unlinked, err := s.repo.ListUnlinked(ctx, domain.HASyncTask)
+	if err != nil {
+		rep.fail("list unlinked tasks: %v", err)
+		return
+	}
+	// Unflagged or moved tasks stop syncing first, so a moved task is created in its new list in
+	// the same run. Nothing is changed in Home Assistant.
+	taskByID := make(map[string]*domain.Task, len(tasks))
+	for _, t := range tasks {
+		taskByID[t.ID] = t
+	}
+	live := snaps[:0:0]
+	for _, sn := range snaps {
+		if t := taskByID[sn.KBID]; t != nil && t.HAList != sn.HAEntity {
+			if u := s.unlink(ctx, rep, domain.HASyncTask, sn, s.now().UTC()); u != nil {
+				unlinked = append(unlinked, u)
+				continue
+			}
+		}
+		live = append(live, sn)
+	}
+	snaps = live
 	entities := map[string]bool{}
 	for _, e := range s.todoLists {
 		entities[e] = true
@@ -369,17 +432,29 @@ func (s *HASyncService) syncTasks(ctx context.Context, c HAClient, rep *HASyncRe
 	}
 	sort.Strings(names)
 	for _, e := range names {
-		s.syncTodoList(ctx, c, e, tasks, snaps, rep)
+		s.syncTodoList(ctx, c, e, tasks, snaps, unlinked, rep)
 	}
 }
 
-func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity string, tasks []*domain.Task, snaps []*domain.HASyncItem, rep *HASyncReport) {
+// todoList is one Home Assistant todo entity and whether it accepts item descriptions.
+type todoList struct {
+	entity string
+	desc   bool
+}
+
+func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity string, tasks []*domain.Task, snaps []*domain.HASyncItem, unlinked []*domain.HASyncUnlinked, rep *HASyncReport) {
 	items, err := c.TodoItems(ctx, entity)
 	if err != nil {
 		// Without the list nothing can be said about deletions, so nothing is changed.
 		rep.fail("todo list %s: %v", entity, err)
 		return
 	}
+	desc, err := c.TodoSupportsDescription(ctx, entity)
+	if err != nil {
+		rep.fail("todo list %s: features: %v", entity, err)
+		return
+	}
+	l := todoList{entity: entity, desc: desc}
 	haByUID := make(map[string]homeassistant.TodoItem, len(items))
 	for _, it := range items {
 		haByUID[it.UID] = it
@@ -395,6 +470,23 @@ func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity str
 	usedUID := map[string]bool{}
 	now := s.now().UTC()
 
+	// 0. unlinked items are never imported again; they are forgotten once gone from Home Assistant
+	// and linked back when their task is flagged for this list again.
+	relink := map[string]string{} // kbase id -> uid
+	for _, u := range unlinked {
+		if u.HAEntity != entity {
+			continue
+		}
+		if _, ok := haByUID[u.HAUID]; !ok {
+			if err := s.repo.DeleteUnlinked(ctx, domain.HASyncTask, entity, u.HAUID); err != nil {
+				rep.fail("todo %s/%s: forget unlinked: %v", entity, u.HAUID, err)
+			}
+			continue
+		}
+		usedUID[u.HAUID] = true
+		relink[u.KBID] = u.HAUID
+	}
+
 	// 1. items that were synced before.
 	for _, sn := range snaps {
 		if sn.HAEntity != entity {
@@ -403,81 +495,102 @@ func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity str
 		usedUID[sn.HAUID] = true
 		t := taskByID[sn.KBID]
 		if t != nil && t.HAList != entity {
-			// Unflagged or moved to another list: stop syncing, touch nothing in Home Assistant.
-			rep.inc(domain.HASyncTask, ActDropMapping)
-			if err := s.repo.Delete(ctx, domain.HASyncTask, sn.KBID); err != nil {
-				rep.fail("task %s: unlink: %v", sn.KBID, err)
-			}
-			continue
+			continue // unflagged or moved, but the unlink could not be stored: wait for a later run
 		}
 		it, haOK := haByUID[sn.HAUID]
-		s.applyTask(ctx, c, entity, t, it, haOK, sn, rep, now)
+		act := Reconcile(taskSide(t, desc), todoSide(it, haOK, desc), sn)
+		note := ""
+		if isConflict(taskSide(t, desc), todoSide(it, haOK, desc), sn) {
+			note = conflictNote(now, it.Summary, it.Description)
+			s.logger.WarnContext(ctx, "home assistant sync: conflict, kbase kept", "kind", domain.HASyncTask, "kb_id", sn.KBID)
+		}
+		s.doTask(ctx, c, l, act, t, it, sn, note, rep, now)
 	}
-	// 2. flagged tasks without a mapping: link to an identical item or create it in Home Assistant.
+	// 2. flagged tasks without a mapping: link back to their old item, adopt an item with the same
+	// title, or create it in Home Assistant.
 	for _, t := range tasks {
 		if t.HAList != entity || mapped[t.ID] {
 			continue
 		}
 		var it homeassistant.TodoItem
 		haOK := false
-		for _, cand := range items {
-			if !usedUID[cand.UID] && strings.EqualFold(strings.TrimSpace(cand.Summary), strings.TrimSpace(t.Title)) {
+		uid, relinked := relink[t.ID]
+		if relinked {
+			it, haOK = haByUID[uid], true
+		} else {
+			for _, cand := range items {
+				if usedUID[cand.UID] || !strings.EqualFold(strings.TrimSpace(cand.Summary), strings.TrimSpace(t.Title)) {
+					continue
+				}
+				if cand.Status == homeassistant.TodoCompleted && t.Status != domain.TaskDone {
+					continue // never adopt a finished item for an open task
+				}
 				it, haOK = cand, true
 				usedUID[cand.UID] = true
 				break
 			}
 		}
 		sn := &domain.HASyncItem{Kind: domain.HASyncTask, KBID: t.ID, HAEntity: entity, HAUID: it.UID}
-		var snap *domain.HASyncItem
-		if haOK {
-			snap = nil // never synced: Reconcile decides between adopt and conflict
+		// Never synced: Reconcile gets no snapshot and decides between adopt and create.
+		act := Reconcile(taskSide(t, desc), todoSide(it, haOK, desc), nil)
+		if s.doTask(ctx, c, l, act, t, it, sn, "", rep, now) && relinked {
+			if err := s.repo.DeleteUnlinked(ctx, domain.HASyncTask, entity, uid); err != nil {
+				rep.fail("task %s: relink: %v", t.ID, err)
+			}
 		}
-		s.applyTaskNew(ctx, c, entity, t, it, haOK, snap, sn, rep, now)
 	}
 	// 3. Home Assistant items kbase does not know yet.
 	for _, it := range items {
 		if usedUID[it.UID] {
 			continue
 		}
-		s.createTaskFromHA(ctx, entity, it, rep, now)
+		s.createTaskFromHA(ctx, l, it, rep, now)
 	}
 }
 
-func taskSide(t *domain.Task) SyncSide {
+func taskSide(t *domain.Task, desc bool) SyncSide {
 	if t == nil {
 		return SyncSide{}
 	}
-	return SyncSide{Present: true, Hash: taskHash(t), At: t.UpdatedAt}
+	return SyncSide{Present: true, Hash: taskHash(t, desc)}
 }
 
-func todoSide(it homeassistant.TodoItem, ok bool, now time.Time) SyncSide {
+func todoSide(it homeassistant.TodoItem, ok, desc bool) SyncSide {
 	if !ok {
 		return SyncSide{}
 	}
-	return SyncSide{Present: true, Hash: todoItemHash(it), At: now}
+	return SyncSide{Present: true, Hash: todoItemHash(it, desc)}
 }
 
-// applyTask handles a task that has a snapshot.
-func (s *HASyncService) applyTask(ctx context.Context, c HAClient, entity string, t *domain.Task, it homeassistant.TodoItem, haOK bool, sn *domain.HASyncItem, rep *HASyncReport, now time.Time) {
-	act := Reconcile(taskSide(t), todoSide(it, haOK, now), sn)
-	s.doTask(ctx, c, entity, act, t, it, sn, rep, now)
+// todoUpdate is the full kbase state of a task as a Home Assistant update. The description is
+// only sent to lists that accept it: others reject any call that carries one.
+func todoUpdate(t *domain.Task, desc bool) homeassistant.TodoUpdate {
+	status := homeassistant.TodoNeedsAction
+	if t.Status == domain.TaskDone {
+		status = homeassistant.TodoCompleted
+	}
+	title := t.Title
+	u := homeassistant.TodoUpdate{Summary: &title, Status: status}
+	if desc {
+		notes := t.Notes
+		u.Description = &notes
+	}
+	return u
 }
 
-// applyTaskNew handles a flagged task without a mapping. snap is nil when it was matched with an
-// existing item (adopt) and ignored when the item is created in Home Assistant.
-func (s *HASyncService) applyTaskNew(ctx context.Context, c HAClient, entity string, t *domain.Task, it homeassistant.TodoItem, haOK bool, snap, sn *domain.HASyncItem, rep *HASyncReport, now time.Time) {
-	act := Reconcile(taskSide(t), todoSide(it, haOK, now), snap)
-	s.doTask(ctx, c, entity, act, t, it, sn, rep, now)
-}
-
-func (s *HASyncService) doTask(ctx context.Context, c HAClient, entity string, act SyncAction, t *domain.Task, it homeassistant.TodoItem, sn *domain.HASyncItem, rep *HASyncReport, now time.Time) {
+// doTask carries out one action. It reports whether the mapping was saved.
+func (s *HASyncService) doTask(ctx context.Context, c HAClient, l todoList, act SyncAction, t *domain.Task, it homeassistant.TodoItem, sn *domain.HASyncItem, note string, rep *HASyncReport, now time.Time) bool {
+	entity, desc := l.entity, l.desc
+	saved := false
 	fail := func(what string, err error) { rep.fail("task %s: %s: %v", sn.KBID, what, err) }
 	save := func(kbHash, haHash string, kbAt time.Time) {
 		sn.KBHash, sn.HAHash, sn.KBUpdatedAt, sn.HAObservedAt, sn.LastSyncedAt = kbHash, haHash, kbAt, now, now
-		sn.State, sn.Note = domain.HASyncSynced, ""
+		sn.State, sn.Note = domain.HASyncSynced, note
 		if err := s.repo.Save(ctx, sn); err != nil {
 			fail("save mapping", err)
+			return
 		}
+		saved = true
 	}
 	switch act {
 	case ActNone:
@@ -488,47 +601,72 @@ func (s *HASyncService) doTask(ctx context.Context, c HAClient, entity string, a
 	case ActRebaseline:
 		rep.inc(domain.HASyncTask, act)
 		sn.HAUID = it.UID
-		save(taskHash(t), todoItemHash(it), t.UpdatedAt)
-	case ActCreateInHA:
-		uid, err := c.AddTodoItem(ctx, entity, t.Title, t.Notes)
-		if err != nil {
-			fail("create in Home Assistant", err)
-			return
+		save(taskHash(t, desc), todoItemHash(it, desc), t.UpdatedAt)
+	case ActAdopt:
+		// Fill empty kbase notes from Home Assistant, then make Home Assistant match kbase; a
+		// field set on both sides keeps the kbase value.
+		if notes := it.Description; desc && strings.TrimSpace(t.Notes) == "" && strings.TrimSpace(notes) != "" {
+			upd, err := s.taskSvc.Update(ctx, t.ID, TaskPatch{Notes: &notes})
+			if err != nil {
+				fail("adopt into kbase", err)
+				return false
+			}
+			t = upd
 		}
-		if t.Status == domain.TaskDone {
-			if err := c.UpdateTodoItem(ctx, entity, uid, homeassistant.TodoUpdate{Status: homeassistant.TodoCompleted}); err != nil {
-				fail("complete in Home Assistant", err)
+		h := taskHash(t, desc)
+		if todoItemHash(it, desc) != h {
+			if err := c.UpdateTodoItem(ctx, entity, it.UID, todoUpdate(t, desc)); err != nil {
+				fail("adopt in Home Assistant", err)
+				return false
 			}
 		}
 		rep.inc(domain.HASyncTask, act)
+		sn.HAUID = it.UID
+		save(h, h, t.UpdatedAt)
+	case ActCreateInHA:
+		notes := ""
+		if desc {
+			notes = t.Notes
+		}
+		uid, err := c.AddTodoItem(ctx, entity, t.Title, notes)
+		if err != nil {
+			fail("create in Home Assistant", err)
+			return false
+		}
+		rep.inc(domain.HASyncTask, act)
 		sn.HAUID = uid
-		h := taskHash(t)
+		h := taskHash(t, desc)
+		if t.Status == domain.TaskDone {
+			if err := c.UpdateTodoItem(ctx, entity, uid, homeassistant.TodoUpdate{Status: homeassistant.TodoCompleted}); err != nil {
+				fail("complete in Home Assistant", err)
+				// Record the item as it really is (open), so the next run pushes the completion
+				// instead of pulling the open state over the done task.
+				h = todoHash(t.Title, notes, false, desc)
+			}
+		}
 		save(h, h, t.UpdatedAt)
 	case ActPushToHA:
 		if sn.HAUID == "" || it.UID == "" {
 			fail("push", errors.New("no Home Assistant item"))
-			return
+			return false
 		}
-		status := homeassistant.TodoNeedsAction
-		if t.Status == domain.TaskDone {
-			status = homeassistant.TodoCompleted
-		}
-		title, notes := t.Title, t.Notes
-		if err := c.UpdateTodoItem(ctx, entity, it.UID, homeassistant.TodoUpdate{Summary: &title, Description: &notes, Status: status}); err != nil {
+		if err := c.UpdateTodoItem(ctx, entity, it.UID, todoUpdate(t, desc)); err != nil {
 			fail("push to Home Assistant", err)
-			return
+			return false
 		}
 		rep.inc(domain.HASyncTask, act)
 		sn.HAUID = it.UID
-		h := taskHash(t)
+		h := taskHash(t, desc)
 		save(h, h, t.UpdatedAt)
 	case ActPullToKB:
 		patch := TaskPatch{}
 		if title := strings.TrimSpace(it.Summary); title != "" {
 			patch.Title = &title
 		}
-		notes := it.Description
-		patch.Notes = &notes
+		if desc {
+			notes := it.Description
+			patch.Notes = &notes
+		}
 		switch {
 		case it.Status == homeassistant.TodoCompleted && t.Status != domain.TaskDone:
 			done := domain.TaskDone
@@ -540,20 +678,25 @@ func (s *HASyncService) doTask(ctx context.Context, c HAClient, entity string, a
 		upd, err := s.taskSvc.Update(ctx, t.ID, patch)
 		if err != nil {
 			fail("pull into kbase", err)
-			return
+			return false
 		}
 		rep.inc(domain.HASyncTask, act)
 		sn.HAUID = it.UID
-		save(taskHash(upd), todoItemHash(it), upd.UpdatedAt)
+		save(taskHash(upd, desc), todoItemHash(it, desc), upd.UpdatedAt)
 	}
+	return saved
 }
 
-func (s *HASyncService) createTaskFromHA(ctx context.Context, entity string, it homeassistant.TodoItem, rep *HASyncReport, now time.Time) {
+func (s *HASyncService) createTaskFromHA(ctx context.Context, l todoList, it homeassistant.TodoItem, rep *HASyncReport, now time.Time) {
+	entity := l.entity
 	title := strings.TrimSpace(it.Summary)
 	if title == "" || it.UID == "" {
 		return
 	}
-	in := NewTask{Title: title, Notes: it.Description, HAList: entity}
+	in := NewTask{Title: title, HAList: entity}
+	if l.desc {
+		in.Notes = it.Description
+	}
 	if it.Status == homeassistant.TodoCompleted {
 		in.Status = domain.TaskDone
 	}
@@ -564,7 +707,7 @@ func (s *HASyncService) createTaskFromHA(ctx context.Context, entity string, it 
 	}
 	rep.inc(domain.HASyncTask, ActCreateInKB)
 	sn := &domain.HASyncItem{Kind: domain.HASyncTask, KBID: t.ID, HAEntity: entity, HAUID: it.UID,
-		KBHash: taskHash(t), HAHash: todoItemHash(it), KBUpdatedAt: t.UpdatedAt, HAObservedAt: now, LastSyncedAt: now, State: domain.HASyncSynced}
+		KBHash: taskHash(t, l.desc), HAHash: todoItemHash(it, l.desc), KBUpdatedAt: t.UpdatedAt, HAObservedAt: now, LastSyncedAt: now, State: domain.HASyncSynced}
 	if err := s.repo.Save(ctx, sn); err != nil {
 		rep.fail("task %s: save mapping: %v", t.ID, err)
 	}

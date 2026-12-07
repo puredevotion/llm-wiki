@@ -48,3 +48,39 @@ func (r HASync) Delete(_ context.Context, kind, kbID string) error {
 }
 
 type haSyncKey struct{ kind, id string }
+
+type haUnlinkedKey struct{ kind, entity, uid string }
+
+func (r HASync) ListUnlinked(_ context.Context, kind string) ([]*domain.HASyncUnlinked, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*domain.HASyncUnlinked
+	for k, u := range r.haUnlinked {
+		if k.kind == kind {
+			c := *u
+			out = append(out, &c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].HAEntity != out[j].HAEntity {
+			return out[i].HAEntity < out[j].HAEntity
+		}
+		return out[i].HAUID < out[j].HAUID
+	})
+	return out, nil
+}
+
+func (r HASync) SaveUnlinked(_ context.Context, u *domain.HASyncUnlinked) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := *u
+	r.haUnlinked[haUnlinkedKey{u.Kind, u.HAEntity, u.HAUID}] = &c
+	return nil
+}
+
+func (r HASync) DeleteUnlinked(_ context.Context, kind, entity, uid string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.haUnlinked, haUnlinkedKey{kind, entity, uid})
+	return nil
+}

@@ -26,8 +26,9 @@ type fakeHA struct {
 	loc      *time.Location
 	seq      int
 	failList map[string]bool // entity -> list/events call fails
-	failOp   string          // "add", "update", "create_event", "update_event", "location"
+	failOp   string          // "add", "update", "create_event", "update_event", "location", "features"
 	calls    []string
+	noDesc   map[string]bool // todo entities without description support (reject a description)
 }
 
 func newFakeHA() *fakeHA {
@@ -63,6 +64,9 @@ func (f *fakeHA) AddTodoItem(_ context.Context, entity, summary, description str
 	if f.failOp == "add" {
 		return "", errors.New("add failed")
 	}
+	if f.noDesc[entity] && description != "" {
+		return "", errors.New("status 400: update_field_not_supported")
+	}
 	f.seq++
 	uid := fmt.Sprintf("u%d", f.seq)
 	f.todos[entity] = append(f.todos[entity], homeassistant.TodoItem{UID: uid, Summary: summary, Description: description, Status: homeassistant.TodoNeedsAction})
@@ -75,6 +79,9 @@ func (f *fakeHA) UpdateTodoItem(_ context.Context, entity, uid string, u homeass
 	f.log("todo.update " + uid)
 	if f.failOp == "update" {
 		return errors.New("update failed")
+	}
+	if f.noDesc[entity] && u.Description != nil {
+		return errors.New("status 400: update_field_not_supported")
 	}
 	for i := range f.todos[entity] {
 		it := &f.todos[entity][i]
@@ -91,6 +98,13 @@ func (f *fakeHA) UpdateTodoItem(_ context.Context, entity, uid string, u homeass
 		}
 	}
 	return nil
+}
+
+func (f *fakeHA) TodoSupportsDescription(_ context.Context, entity string) (bool, error) {
+	if f.failOp == "features" {
+		return false, errors.New("no state")
+	}
+	return !f.noDesc[entity], nil
 }
 
 func (f *fakeHA) removeTodo(entity, uid string) {
@@ -459,29 +473,20 @@ func TestCompletedSyncsBothWays(t *testing.T) {
 	}
 }
 
-func TestConflictLatestWins(t *testing.T) {
-	// HA observed later than the kbase edit: HA wins.
-	e := newSyncEnv(t)
-	tk := e.task(t, NewTask{Title: "Plant", HAList: list})
-	e.run(t)
-	e.taskNow = syncT0.Add(-time.Minute)
-	_, _ = e.tasks.Update(context.Background(), tk.ID, TaskPatch{Title: ptr("kb edit")})
-	e.ha.setTodo(list, "u1", func(it *homeassistant.TodoItem) { it.Summary = "ha edit" })
-	e.run(t)
-	if got := e.getTask(t, tk.ID); got.Title != "ha edit" {
-		t.Errorf("HA should win, kbase has %q", got.Title)
-	}
-
-	// kbase edit newer than the moment the sync observes HA: kbase wins.
-	e = newSyncEnv(t)
-	tk = e.task(t, NewTask{Title: "Plant", HAList: list})
-	e.run(t)
-	e.taskNow = syncT0.Add(time.Minute)
-	_, _ = e.tasks.Update(context.Background(), tk.ID, TaskPatch{Title: ptr("kb edit")})
-	e.ha.setTodo(list, "u1", func(it *homeassistant.TodoItem) { it.Summary = "ha edit" })
-	e.run(t)
-	if it := e.ha.todos[list][0]; it.Summary != "kb edit" {
-		t.Errorf("kbase should win, HA has %q", it.Summary)
+func TestConflictKBaseWinsWhateverTheClocks(t *testing.T) {
+	// Whether the kbase edit is older or newer than the moment the sync observes HA, kbase wins:
+	// Home Assistant has no modified time, so there is no later change to pick.
+	for _, at := range []time.Duration{-time.Minute, time.Minute} {
+		e := newSyncEnv(t)
+		tk := e.task(t, NewTask{Title: "Plant", HAList: list})
+		e.run(t)
+		e.taskNow = syncT0.Add(at)
+		_, _ = e.tasks.Update(context.Background(), tk.ID, TaskPatch{Title: ptr("kb edit")})
+		e.ha.setTodo(list, "u1", func(it *homeassistant.TodoItem) { it.Summary = "ha edit" })
+		e.run(t)
+		if it := e.ha.todos[list][0]; it.Summary != "kb edit" || e.getTask(t, tk.ID).Title != "kb edit" {
+			t.Errorf("%v: kbase should win, HA has %q", at, it.Summary)
+		}
 	}
 }
 
@@ -496,9 +501,10 @@ func TestAdoptIdenticalTitleInsteadOfDuplicating(t *testing.T) {
 	if sn := e.snap(t, domain.HASyncTask, tk.ID); sn == nil || sn.HAUID != "x1" {
 		t.Errorf("snapshot: %+v", sn)
 	}
-	// Titles differ only by case, so the content hashes differ (HA observed later): HA wins.
-	if rep.Counts["task.pull_to_kb"]+rep.Counts["task.rebaseline"] != 1 {
-		t.Errorf("counts: %v", rep.Counts)
+	// Titles differ only by case, so the content hashes differ: adopt, keeping the kbase title.
+	assertCounts(t, rep, map[string]int{"task.adopt": 1})
+	if e.ha.todos[list][0].Summary != "Walk Lucy" || e.getTask(t, tk.ID).Title != "Walk Lucy" {
+		t.Errorf("adopted: %+v", e.ha.todos[list][0])
 	}
 	assertCounts(t, e.run(t), map[string]int{})
 }
@@ -578,9 +584,10 @@ func TestUnflaggedTaskStopsSyncingAndHAKeepsItem(t *testing.T) {
 	if len(e.ha.todos[list]) != 1 {
 		t.Error("HA item must stay")
 	}
-	// The orphaned HA item is not re-imported as a second task? It is a new HA item for kbase.
+	// The orphaned HA item is remembered as unlinked, never re-imported as a second task.
+	e.run(t)
 	if all, _ := e.st.Tasks().List(context.Background(), repositories.TaskFilter{}); len(all) != 1 {
-		t.Logf("tasks: %d", len(all))
+		t.Errorf("tasks: %d", len(all))
 	}
 }
 
@@ -737,6 +744,15 @@ func (failingSyncRepo) List(context.Context, string) ([]*domain.HASyncItem, erro
 }
 func (failingSyncRepo) Save(context.Context, *domain.HASyncItem) error { return errors.New("db down") }
 func (failingSyncRepo) Delete(context.Context, string, string) error   { return errors.New("db down") }
+func (failingSyncRepo) ListUnlinked(context.Context, string) ([]*domain.HASyncUnlinked, error) {
+	return nil, errors.New("db down")
+}
+func (failingSyncRepo) SaveUnlinked(context.Context, *domain.HASyncUnlinked) error {
+	return errors.New("db down")
+}
+func (failingSyncRepo) DeleteUnlinked(context.Context, string, string, string) error {
+	return errors.New("db down")
+}
 
 // saveFailRepo reads and deletes but cannot save, to cover the save-error paths.
 type saveFailRepo struct{ repositories.HASyncRepository }

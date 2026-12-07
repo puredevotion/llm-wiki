@@ -31,3 +31,14 @@ type HASyncItem struct {
 	Note         string
 	LastSyncedAt time.Time
 }
+
+// HASyncUnlinked remembers a Home Assistant item whose kbase item stopped syncing with it (it was
+// unflagged or moved to another list or calendar). The item is left alone in Home Assistant and is
+// never imported into kbase again; flagging the same kbase item for that entity links it back.
+type HASyncUnlinked struct {
+	Kind       string // HASyncTask or HASyncEvent
+	HAEntity   string
+	HAUID      string
+	KBID       string // the kbase item it belonged to
+	UnlinkedAt time.Time
+}

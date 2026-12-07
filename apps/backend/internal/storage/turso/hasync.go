@@ -63,3 +63,34 @@ func (r *haSyncRepo) Delete(ctx context.Context, kind, kbID string) error {
 	_, err := r.q(ctx).ExecContext(ctx, "DELETE FROM ha_sync_items WHERE kind = ? AND kb_id = ?", kind, kbID)
 	return err
 }
+
+func (r *haSyncRepo) ListUnlinked(ctx context.Context, kind string) ([]*domain.HASyncUnlinked, error) {
+	rows, err := r.q(ctx).QueryContext(ctx, "SELECT kind, ha_entity, ha_uid, kb_id, unlinked_at FROM ha_sync_unlinked WHERE kind = ? ORDER BY ha_entity, ha_uid", kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*domain.HASyncUnlinked
+	for rows.Next() {
+		u := &domain.HASyncUnlinked{}
+		var at string
+		if err := rows.Scan(&u.Kind, &u.HAEntity, &u.HAUID, &u.KBID, &at); err != nil {
+			return nil, err
+		}
+		u.UnlinkedAt = readTS(at)
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (r *haSyncRepo) SaveUnlinked(ctx context.Context, u *domain.HASyncUnlinked) error {
+	_, err := r.q(ctx).ExecContext(ctx,
+		"INSERT INTO ha_sync_unlinked (kind, ha_entity, ha_uid, kb_id, unlinked_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, ha_entity, ha_uid) DO UPDATE SET kb_id=excluded.kb_id, unlinked_at=excluded.unlinked_at",
+		u.Kind, u.HAEntity, u.HAUID, u.KBID, optTS(u.UnlinkedAt))
+	return err
+}
+
+func (r *haSyncRepo) DeleteUnlinked(ctx context.Context, kind, entity, uid string) error {
+	_, err := r.q(ctx).ExecContext(ctx, "DELETE FROM ha_sync_unlinked WHERE kind = ? AND ha_entity = ? AND ha_uid = ?", kind, entity, uid)
+	return err
+}

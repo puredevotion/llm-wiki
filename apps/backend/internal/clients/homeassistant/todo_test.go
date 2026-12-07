@@ -191,3 +191,33 @@ func TestAddTodoItemUnknownUID(t *testing.T) {
 		t.Error("expected an error when the new item cannot be found")
 	}
 }
+
+func TestTodoSupportsDescription(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/states/todo.house_tasks":
+			_, _ = w.Write([]byte(`{"entity_id":"todo.house_tasks","state":"2","attributes":{"supported_features":79}}`))
+		case "/api/states/todo.shopping_list":
+			_, _ = w.Write([]byte(`{"entity_id":"todo.shopping_list","state":"2","attributes":{"supported_features":15}}`))
+		case "/api/states/todo.bare":
+			_, _ = w.Write([]byte(`{"entity_id":"todo.bare","state":"0","attributes":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, "tok")
+	ctx := context.Background()
+	for entity, want := range map[string]bool{"todo.house_tasks": true, "todo.shopping_list": false, "todo.bare": false} {
+		got, err := c.TodoSupportsDescription(ctx, entity)
+		if err != nil || got != want {
+			t.Errorf("%s: got %v %v want %v", entity, got, err, want)
+		}
+	}
+	if _, err := c.TodoSupportsDescription(ctx, "todo.missing"); err == nil {
+		t.Error("a missing entity must fail")
+	}
+	if _, err := c.TodoSupportsDescription(ctx, "light.x"); err == nil {
+		t.Error("a non-todo entity must be refused")
+	}
+}

@@ -290,7 +290,8 @@ func TestCalendarFailures(t *testing.T) {
 	// "get" is only used for mapped events that fell out of the fetch; force that with a mapping
 	// whose event is not in the newest-N list.
 	_ = e.st.HASync().Save(context.Background(), &domain.HASyncItem{Kind: domain.HASyncEvent, KBID: "ghost", HAEntity: cal, HAUID: "zz"})
-	if rep, _ = e.svc.RunOnce(context.Background()); len(rep.Errors) != 1 {
+	// One unreadable mapped event is reported and the rest of the calendar still syncs.
+	if rep, _ = e.svc.RunOnce(context.Background()); len(rep.Errors) == 0 || rep.Errors[0] != "event ghost: load: get failed" || len(rep.Counts) == 0 {
 		t.Fatalf("get: %+v", rep)
 	}
 	// store failure
