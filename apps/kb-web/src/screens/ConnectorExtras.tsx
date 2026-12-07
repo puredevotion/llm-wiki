@@ -10,6 +10,7 @@ import { ErrorNote, Muted, Text, XStack, YStack, formatWhen } from "../ui/kit";
 
 /** How often the WhatsApp pairing state is polled while the QR is shown (the QR rotates). */
 export const PAIRING_POLL_MS = 2500;
+const PAIRING_MAX_BACKOFF_MS = 30_000;
 
 const QR_STYLE: React.CSSProperties = { width: 240, height: 240, imageRendering: "pixelated" };
 
@@ -27,15 +28,24 @@ function WhatsAppPairingPanel(): React.JSX.Element {
     if (!open) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     const poll = async (): Promise<void> => {
       try {
         const p = await api.whatsappPairing();
         if (!live) return;
+        failures = 0;
         setPairing(p);
         setError(undefined);
         if (p.state !== "connected") timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
       } catch (e) {
-        if (live) setError(messageOf(e));
+        if (!live) return;
+        // The QR rotates: never leave an expired one on screen. Keep trying with backoff (the
+        // bridge may be restarting) while the panel is open.
+        setPairing(undefined);
+        setError(messageOf(e));
+        failures += 1;
+        const wait = Math.min(PAIRING_POLL_MS * 2 ** failures, PAIRING_MAX_BACKOFF_MS);
+        timer = setTimeout(() => void poll(), wait);
       }
     };
     void poll();

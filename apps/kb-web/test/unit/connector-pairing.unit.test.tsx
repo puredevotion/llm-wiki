@@ -86,6 +86,42 @@ describe("WhatsApp pairing", () => {
     }
   });
 
+  it("drops the stale QR on a failed poll and keeps polling until connected", async () => {
+    const view = renderApp({ hash: "#/profile" });
+    await configureWhatsApp();
+    const original = view.backend.handle;
+    let step = 0;
+    view.backend.handle = (req) => {
+      if (req.path.endsWith("/whatsapp/qr")) {
+        step += 1;
+        if (step === 2) return { status: 502, body: "whatsapp bridge unavailable" };
+        if (step >= 3) return { status: 200, body: { state: "connected", number: "31612345678" } };
+      }
+      return original(req);
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await user().click(within(card("WhatsApp")).getByRole("button", { name: "Pair device" }));
+      await within(card("WhatsApp")).findByRole("img", { name: /WhatsApp pairing QR/ });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(await within(card("WhatsApp")).findByRole("alert")).toHaveTextContent(
+        /bridge unavailable/,
+      );
+      expect(within(card("WhatsApp")).queryByRole("img")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(
+        await within(card("WhatsApp")).findByText(/Connected as \+31612345678/),
+      ).toBeInTheDocument();
+      expect(within(card("WhatsApp")).queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows bridge errors", async () => {
     const view = renderApp({ hash: "#/profile" });
     await configureWhatsApp();
