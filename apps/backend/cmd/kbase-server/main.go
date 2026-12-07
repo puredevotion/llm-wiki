@@ -157,6 +157,7 @@ func run() error {
 	// while the homeassistant connector is not configured.
 	haSync := services.NewHASyncService(connectorSvc, sqlStore.Tasks(), taskSvc, timeSvc, sqlStore.HASync()).
 		WithEntities(cfg.HATodoLists, cfg.HACalendars)
+	server.WithHASync(haSync)
 	haSyncDone := make(chan struct{})
 	go func() {
 		defer close(haSyncDone)

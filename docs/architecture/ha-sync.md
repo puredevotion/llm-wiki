@@ -30,7 +30,9 @@ Tasks sync with Home Assistant todo lists and timeline events with calendars (AD
   events). Adoption only fills fields that are empty on one side; a field set on both keeps the
   kbase value. A completed Home Assistant item is never adopted for an open task.
 - A deletion on one side is never propagated. The row is marked `kb_deleted` or `ha_deleted`,
-  logged, and listed by `HASyncService.Marked`. The sync client interface has no delete method.
+  logged, and listed by `HASyncService.Marked` (human only: `GET
+  /api/v1/connectors/homeassistant/sync`, resolved with `POST
+  /api/v1/connectors/homeassistant/sync/resolve` `{"kind","kb_id"}`). The sync client interface has no delete method.
   `Resolve` forgets a mark (a kbase item deleted in HA is then recreated there). When both sides
   are gone the mapping is dropped.
 - A list or calendar that cannot be read changes nothing for that run.
