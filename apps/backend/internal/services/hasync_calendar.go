@@ -342,12 +342,26 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 			return false
 		}
 	}
-	act := Reconcile(eventSide(e), haSide, snap)
 	note := ""
 	if isConflict(eventSide(e), haSide, snap) {
-		note = conflictNote(now, ev.Summary, ev.Description)
-		s.logger.WarnContext(ctx, "home assistant sync: conflict, kbase kept", "kind", domain.HASyncEvent, "kb_id", sn.KBID)
+		if haChangedOnlyTime(e, ev, haStart, haEnd, snap) {
+			// Moved in Home Assistant while kbase changed the text: keep both.
+			upd := *e
+			st, en := haStart, haEnd
+			upd.StartsAt, upd.EndsAt = &st, &en
+			if err := s.events.RecordEvent(ctx, &upd); err != nil {
+				rep.fail("event %s: merge time: %v", sn.KBID, err)
+				return false
+			}
+			e = &upd
+			note = mergeNote(now, "time")
+			s.logger.InfoContext(ctx, "home assistant sync: conflict merged per field", "kind", domain.HASyncEvent, "kb_id", sn.KBID)
+		} else {
+			note = conflictNote(now, calendarVersion(ev, haStart, haEnd))
+			s.logger.WarnContext(ctx, "home assistant sync: conflict, kbase kept", "kind", domain.HASyncEvent, "kb_id", sn.KBID)
+		}
 	}
+	act := Reconcile(eventSide(e), haSide, snap)
 	saved := false
 	fail := func(what string, err error) { rep.fail("event %s: %s: %v", sn.KBID, what, err) }
 	save := func(kbHash, haHash string) {
@@ -438,6 +452,26 @@ func (s *HASyncService) doEvent(ctx context.Context, c HAClient, entity string, 
 		save(eventHash(&upd), calendarEventHash(ev, haStart, haEnd))
 	}
 	return saved
+}
+
+// haChangedOnlyTime reports whether, in a conflict, Home Assistant moved a timed event and changed
+// nothing else while kbase kept its time: the Home Assistant text with the kbase times matches the
+// snapshot. All-day events are left to the plain conflict rule (their dates are normalised).
+func haChangedOnlyTime(e *domain.Event, ev homeassistant.CalendarEvent, haStart, haEnd time.Time, snap *domain.HASyncItem) bool {
+	if ev.AllDay() || metaBool(e, "all_day") {
+		return false
+	}
+	start, end, ok := eventSpan(e)
+	if !ok || (start.Equal(haStart) && end.Equal(haEnd)) {
+		return false
+	}
+	return calendarHash(ev.Summary, ev.Description, ev.Location, start, end, false) == snap.HAHash
+}
+
+// calendarVersion describes a calendar event for a conflict note.
+func calendarVersion(ev homeassistant.CalendarEvent, start, end time.Time) string {
+	return fmt.Sprintf("%q / %q at %q, %s to %s", ev.Summary, ev.Description, ev.Location,
+		start.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339))
 }
 
 func cloneMeta(m map[string]any) map[string]any {

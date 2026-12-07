@@ -150,14 +150,36 @@ func isConflict(kb, ha SyncSide, snap *domain.HASyncItem) bool {
 		kb.Hash != snap.KBHash && ha.Hash != snap.HAHash && kb.Hash != ha.Hash
 }
 
-// conflictNote records the Home Assistant version that lost a conflict.
-func conflictNote(now time.Time, summary, description string) string {
-	n := fmt.Sprintf("conflict at %s: both sides changed, kbase kept; Home Assistant had %q / %q",
-		now.UTC().Format(time.RFC3339), summary, description)
+// conflictNote records the Home Assistant version that lost a conflict; haVersion lists all of its
+// synced fields (text, status, time, location), so nothing the owner changed there is lost.
+func conflictNote(now time.Time, haVersion string) string {
+	n := fmt.Sprintf("conflict at %s: both sides changed, kbase kept; Home Assistant had %s",
+		now.UTC().Format(time.RFC3339), haVersion)
 	if len(n) > 1000 {
 		n = n[:1000]
 	}
 	return n
+}
+
+// mergeNote records a conflict that was settled per field: field came from Home Assistant, the
+// rest from kbase.
+func mergeNote(now time.Time, field string) string {
+	return fmt.Sprintf("conflict at %s: both sides changed different fields; Home Assistant %s kept, the rest from kbase",
+		now.UTC().Format(time.RFC3339), field)
+}
+
+// todoVersion describes a todo item for a conflict note.
+func todoVersion(it homeassistant.TodoItem) string {
+	return fmt.Sprintf("%q / %q (%s)", it.Summary, it.Description, it.Status)
+}
+
+// haChangedOnlyDone reports whether, in a conflict, Home Assistant changed only the done state and
+// kbase left it alone: the item hashed with the kbase done state matches the snapshot, which
+// means its title and notes are unchanged there and the kbase done state is the synced one.
+func haChangedOnlyDone(t *domain.Task, it homeassistant.TodoItem, sn *domain.HASyncItem, desc bool) bool {
+	kbDone := t.Status == domain.TaskDone
+	haDone := it.Status == homeassistant.TodoCompleted
+	return kbDone != haDone && sn.KBHash == sn.HAHash && todoHash(it.Summary, it.Description, kbDone, desc) == sn.HAHash
 }
 
 // contentHash hashes already-normalised parts.
@@ -642,12 +664,28 @@ func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity str
 			s.finishTask(ctx, rep, t, sn) // done here, cleared there: finished, not deleted
 			continue
 		}
-		act := Reconcile(taskSide(t, desc), todoSide(it, haOK, desc), sn)
 		note := ""
 		if isConflict(taskSide(t, desc), todoSide(it, haOK, desc), sn) {
-			note = conflictNote(now, it.Summary, it.Description)
-			s.logger.WarnContext(ctx, "home assistant sync: conflict, kbase kept", "kind", domain.HASyncTask, "kb_id", sn.KBID)
+			if haChangedOnlyDone(t, it, sn, desc) {
+				// Ticked off (or reopened) in Home Assistant while kbase changed the text: keep both.
+				status := domain.TaskNext
+				if it.Status == homeassistant.TodoCompleted {
+					status = domain.TaskDone
+				}
+				upd, err := s.taskSvc.Update(ctx, t.ID, TaskPatch{Status: &status})
+				if err != nil {
+					rep.fail("task %s: merge status: %v", t.ID, err)
+					continue
+				}
+				t = upd
+				note = mergeNote(now, "status")
+				s.logger.InfoContext(ctx, "home assistant sync: conflict merged per field", "kind", domain.HASyncTask, "kb_id", sn.KBID)
+			} else {
+				note = conflictNote(now, todoVersion(it))
+				s.logger.WarnContext(ctx, "home assistant sync: conflict, kbase kept", "kind", domain.HASyncTask, "kb_id", sn.KBID)
+			}
 		}
+		act := Reconcile(taskSide(t, desc), todoSide(it, haOK, desc), sn)
 		s.doTask(ctx, c, l, act, t, it, sn, note, rep, now)
 	}
 	// 2. flagged tasks without a mapping: link back to their old item, adopt an item with the same

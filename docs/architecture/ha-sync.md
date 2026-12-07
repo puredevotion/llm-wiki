@@ -29,8 +29,13 @@ Tasks sync with Home Assistant todo lists and timeline events with calendars (AD
 - Home Assistant has no modified time, so each item has a snapshot row in `ha_sync_items`: the
   content hash of both sides at the last sync. A side counts as changed when its hash differs.
 - Both sides changed to different content: kbase wins, for tasks and events alike (Home Assistant
-  has no modified time, so there is no later change to pick). The Home Assistant summary and
-  description that lost are kept in the row's `note` and a warning is logged.
+  has no modified time, so there is no later change to pick). The Home Assistant version that lost
+  (summary, description, status; for events also location, start and end) is kept in the row's
+  `note` and a warning is logged.
+- Exception, merged per field: when Home Assistant changed only the done state of a task (or only
+  the start/end of a timed event) and kbase left that field alone, the Home Assistant value is
+  kept and the rest comes from kbase. The snapshot shows this without per-field storage: the Home
+  Assistant item hashed with the kbase value of that field equals the snapshot hash.
 - A flagged item without a mapping adopts a Home Assistant item with the same title (and start, for
   events). Adoption only fills fields that are empty on one side; a field set on both keeps the
   kbase value. A completed Home Assistant item is never adopted for an open task.
