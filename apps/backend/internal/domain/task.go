@@ -80,6 +80,9 @@ type Task struct {
 	ScheduledAt      *time.Time `json:"scheduled_at,omitempty"`
 	CompletedAt      *time.Time `json:"completed_at,omitempty"`
 	Position         float64    `json:"position"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// HAList is the Home Assistant todo entity this task syncs with (for example
+	// todo.house_tasks); empty means the task is not synced.
+	HAList    string    `json:"ha_list,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }

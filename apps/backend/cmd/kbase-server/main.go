@@ -151,6 +151,15 @@ func run() error {
 		defer close(projectorDone)
 		projector.Run(ctx)
 	}()
+	// Two-way sync of flagged tasks and calendar events with Home Assistant. A tick does nothing
+	// while the homeassistant connector is not configured.
+	haSync := services.NewHASyncService(connectorSvc, sqlStore.Tasks(), taskSvc, timeSvc, sqlStore.HASync()).
+		WithEntities(cfg.HATodoLists, cfg.HACalendars)
+	haSyncDone := make(chan struct{})
+	go func() {
+		defer close(haSyncDone)
+		haSync.Run(ctx, cfg.HASyncInterval)
+	}()
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           server.Handler(),
@@ -176,6 +185,11 @@ func run() error {
 	case <-projectorDone:
 	case <-shutdownCtx.Done():
 		logger.Warn("projector did not stop in time")
+	}
+	select {
+	case <-haSyncDone:
+	case <-shutdownCtx.Done():
+		logger.Warn("home assistant sync did not stop in time")
 	}
 	return err
 }

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -34,6 +35,13 @@ type Config struct {
 	// Home Assistant (optional): base URL and long-lived access token.
 	HAURL   string
 	HAToken string
+
+	// HASyncInterval (KBASE_HA_SYNC_INTERVAL_SECONDS, default 300) is how often kbase and Home
+	// Assistant sync. HATodoLists (KBASE_HA_TODO_LISTS) and HACalendars (KBASE_HA_CALENDARS) are the
+	// comma-separated entities whose Home Assistant items come into kbase.
+	HASyncInterval time.Duration
+	HATodoLists    []string
+	HACalendars    []string
 
 	// ProjectorInterval (KBASE_PROJECTOR_INTERVAL_MS) is how often the
 	// activity projector polls the domain-event outbox.
@@ -106,6 +114,10 @@ func FromEnv() Config {
 		HAURL:     os.Getenv("KBASE_HA_URL"),
 		HAToken:   os.Getenv("KBASE_HA_TOKEN"),
 
+		HASyncInterval: time.Duration(envUint("KBASE_HA_SYNC_INTERVAL_SECONDS", 300)) * time.Second,
+		HATodoLists:    envList("KBASE_HA_TODO_LISTS", "todo.house_tasks"),
+		HACalendars:    envList("KBASE_HA_CALENDARS", "calendar.house_duties"),
+
 		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}
 }
@@ -116,6 +128,17 @@ func envOrDefault(key string, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// envList reads a comma-separated list, dropping blanks.
+func envList(key, fallback string) []string {
+	var out []string
+	for _, v := range strings.Split(envOrDefault(key, fallback), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func envUint(key string, fallback uint64) uint64 {

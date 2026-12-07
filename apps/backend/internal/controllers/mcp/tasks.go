@@ -70,8 +70,9 @@ type ManageTaskInput struct {
 	Context          string   `json:"context,omitempty" jsonschema:"create and update: GTD context, for example @home"`
 	DueAt            string   `json:"due_at,omitempty" jsonschema:"create and update: RFC3339 due time"`
 	ScheduledAt      string   `json:"scheduled_at,omitempty" jsonschema:"create and update: RFC3339 time to start"`
+	HAList           string   `json:"ha_list,omitempty" jsonschema:"create and update: Home Assistant todo entity id (for example todo.house_tasks) to sync this task with both ways; flag household tasks, anything HA-related and anything about Lucy (the dog)"`
 	Position         *float64 `json:"position,omitempty" jsonschema:"update and move: zero-based index inside the target status column; omit to append at the end"`
-	Clear            []string `json:"clear,omitempty" jsonschema:"update only: optional fields to empty, any of notes, project_id, assignee_actor_id, waiting_on_actor_id, context, due_at, scheduled_at"`
+	Clear            []string `json:"clear,omitempty" jsonschema:"update only: optional fields to empty, any of notes, project_id, assignee_actor_id, waiting_on_actor_id, context, due_at, scheduled_at, ha_list"`
 }
 
 type ManageTaskOutput struct {
@@ -155,7 +156,7 @@ func manageProjectHandler(svc *services.ProjectService, agentToken string) func(
 	}
 }
 
-var clearableTaskFields = []string{"notes", "project_id", "assignee_actor_id", "waiting_on_actor_id", "context", "due_at", "scheduled_at"}
+var clearableTaskFields = []string{"notes", "project_id", "assignee_actor_id", "waiting_on_actor_id", "context", "due_at", "scheduled_at", "ha_list"}
 
 func manageTaskHandler(svc *services.TaskService, agentToken string) func(context.Context, *mcpsdk.CallToolRequest, ManageTaskInput) (*mcpsdk.CallToolResult, ManageTaskOutput, error) {
 	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ManageTaskInput) (*mcpsdk.CallToolResult, ManageTaskOutput, error) {
@@ -172,7 +173,7 @@ func manageTaskHandler(svc *services.TaskService, agentToken string) func(contex
 		case actionCreate:
 			t, err := svc.Create(ctx, services.NewTask{ID: in.ID, Title: in.Title, Notes: in.Notes, Status: domain.TaskStatus(in.Status),
 				ProjectID: in.ProjectID, AssigneeActorID: in.AssigneeActorID, WaitingOnActorID: in.WaitingOnActorID,
-				Context: in.Context, DueAt: in.DueAt, ScheduledAt: in.ScheduledAt})
+				Context: in.Context, DueAt: in.DueAt, ScheduledAt: in.ScheduledAt, HAList: in.HAList})
 			return nil, ManageTaskOutput{Status: "task_created", Task: t}, err
 		case actionUpdate:
 			if err := needID(); err != nil {
@@ -236,6 +237,7 @@ func taskPatchFrom(in ManageTaskInput) (services.TaskPatch, error) {
 	set(&p.Context, in.Context)
 	set(&p.DueAt, in.DueAt)
 	set(&p.ScheduledAt, in.ScheduledAt)
+	set(&p.HAList, in.HAList)
 	if in.Status != "" {
 		st := domain.TaskStatus(in.Status)
 		p.Status = &st
@@ -259,6 +261,8 @@ func taskPatchFrom(in ManageTaskInput) (services.TaskPatch, error) {
 			p.Context = &empty
 		case "due_at":
 			p.DueAt = &empty
+		case "ha_list":
+			p.HAList = &empty
 		case "scheduled_at":
 			p.ScheduledAt = &empty
 		}

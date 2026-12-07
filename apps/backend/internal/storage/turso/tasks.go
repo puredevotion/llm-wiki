@@ -82,7 +82,7 @@ func (r *projectRepo) List(ctx context.Context, status domain.ProjectStatus, lim
 
 type taskRepo struct{ *Store }
 
-const taskCols = "id, title, notes, status, project_id, assignee_actor_id, waiting_on_actor_id, context, due_at, scheduled_at, completed_at, position, created_at, updated_at"
+const taskCols = "id, title, notes, status, project_id, assignee_actor_id, waiting_on_actor_id, context, due_at, scheduled_at, completed_at, position, ha_list, created_at, updated_at"
 
 func nullableTime(t *time.Time) any {
 	if t == nil {
@@ -136,9 +136,9 @@ func (r *taskRepo) Save(ctx context.Context, t *domain.Task) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO tasks ("+taskCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, notes=excluded.notes, status=excluded.status, project_id=excluded.project_id, assignee_actor_id=excluded.assignee_actor_id, waiting_on_actor_id=excluded.waiting_on_actor_id, context=excluded.context, due_at=excluded.due_at, scheduled_at=excluded.scheduled_at, completed_at=excluded.completed_at, position=excluded.position, updated_at=excluded.updated_at",
+		"INSERT INTO tasks ("+taskCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, notes=excluded.notes, status=excluded.status, project_id=excluded.project_id, assignee_actor_id=excluded.assignee_actor_id, waiting_on_actor_id=excluded.waiting_on_actor_id, context=excluded.context, due_at=excluded.due_at, scheduled_at=excluded.scheduled_at, completed_at=excluded.completed_at, position=excluded.position, ha_list=excluded.ha_list, updated_at=excluded.updated_at",
 		t.ID, t.Title, t.Notes, string(t.Status), nullable(t.ProjectID), nullable(t.AssigneeActorID), nullable(t.WaitingOnActorID), t.Context,
-		nullableTime(t.DueAt), nullableTime(t.ScheduledAt), nullableTime(t.CompletedAt), t.Position, fmtTS(t.CreatedAt), fmtTS(t.UpdatedAt)); err != nil {
+		nullableTime(t.DueAt), nullableTime(t.ScheduledAt), nullableTime(t.CompletedAt), t.Position, t.HAList, fmtTS(t.CreatedAt), fmtTS(t.UpdatedAt)); err != nil {
 		if strings.Contains(strings.ToUpper(err.Error()), "FOREIGN KEY") {
 			return fmt.Errorf("%w: %v", domain.ErrInvalidReference, err)
 		}
@@ -151,7 +151,7 @@ func scanTask(sc interface{ Scan(...any) error }) (*domain.Task, error) {
 	t := &domain.Task{}
 	var status, created, updated string
 	var project, assignee, waiting, due, sched, completed sql.NullString
-	if err := sc.Scan(&t.ID, &t.Title, &t.Notes, &status, &project, &assignee, &waiting, &t.Context, &due, &sched, &completed, &t.Position, &created, &updated); err != nil {
+	if err := sc.Scan(&t.ID, &t.Title, &t.Notes, &status, &project, &assignee, &waiting, &t.Context, &due, &sched, &completed, &t.Position, &t.HAList, &created, &updated); err != nil {
 		return nil, err
 	}
 	t.Status, t.CreatedAt, t.UpdatedAt = domain.TaskStatus(status), parseTS(created), parseTS(updated)
