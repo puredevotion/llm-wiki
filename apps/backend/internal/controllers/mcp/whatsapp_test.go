@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -241,4 +243,38 @@ func mustCall(t *testing.T, ctx context.Context, cs *mcpsdk.ClientSession, tool 
 		t.Fatal(err)
 	}
 	return res
+}
+
+// Approving a backlog beyond the send budget must not lose the extra sends: the
+// one over the limit stays pending (approve it again later) and the human is told.
+func TestWhatsAppApprovedSendOverRateLimitStaysPending(t *testing.T) {
+	e := newWAEnv(t)
+	agent := e.agent(t, "sender", domain.Grant{Pattern: "whatsapp.send", Tier: domain.TierApprove})
+	ctx := context.Background()
+	var ids []string
+	for i := 0; i < 7; i++ {
+		res := mustCall(t, ctx, agent, "kb.whatsapp", map[string]any{"action": "send", "to": "31611111111", "text": fmt.Sprintf("m%d", i)})
+		sc, _ := res.StructuredContent.(map[string]any)
+		id, _ := sc["approval_id"].(string)
+		if id == "" {
+			t.Fatalf("no approval: %s", text(res))
+		}
+		ids = append(ids, id)
+	}
+	for _, id := range ids[:6] {
+		if a, err := e.gate.Gateway.Decide(ctx, e.human, id, true); err != nil || a.ResultStatus != "ok" {
+			t.Fatalf("decide %s: %+v %v", id, a, err)
+		}
+	}
+	_, err := e.gate.Gateway.Decide(ctx, e.human, ids[6], true)
+	if !errors.Is(err, services.ErrRetryLater) {
+		t.Fatalf("7th approve: want ErrRetryLater, got %v", err)
+	}
+	if len(e.sentList()) != 6 {
+		t.Fatalf("sent = %d", len(e.sentList()))
+	}
+	a, _ := e.store.Approvals().FindByID(ctx, ids[6])
+	if a.Status != domain.ApprovalPending || a.DecidedBy != "" || a.ResultStatus != "" {
+		t.Fatalf("7th must be pending again: %+v", a)
+	}
 }

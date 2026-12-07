@@ -31,7 +31,15 @@ var (
 	// ErrArgsMismatch: the stored args no longer match the approved hash.
 	ErrArgsMismatch           = errors.New("approval arguments do not match their recorded hash")
 	ErrRequesterNotAuthorized = errors.New("requesting agent is no longer authorized for this capability")
+	// ErrRetryLater: the approved call hit its send rate limit and did not
+	// run; the approval is pending again, to be approved once more later.
+	ErrRetryLater = errors.New("send rate limit reached: nothing was sent and the request is pending again; approve it again later")
 )
+
+// ResultRateLimited is the executor result of an approved call that was
+// refused by a send rate limit before anything ran. Decide reopens it instead
+// of closing it, so an approved backlog over the limit is not lost.
+const ResultRateLimited = "rate_limited"
 
 // AgentLookup reloads an agent (including bootstrap agents) by id; nil when
 // unknown.
@@ -44,7 +52,8 @@ const SystemDecider = "system"
 const DefaultApprovalTTL = 24 * time.Hour
 
 // Executor runs a tool call that was approved and returns a short result
-// status ("ok" or "error"). It is invoked at most once per approval.
+// status ("ok", "error", or ResultRateLimited when nothing ran). It is invoked
+// at most once per approval decision.
 type Executor func(ctx context.Context, a *domain.Approval) string
 
 // GatewayService ties the policy engine to the approval queue and audit log.
@@ -280,7 +289,8 @@ func (g *GatewayService) CountPending(ctx context.Context) (int, error) {
 // Decide approves or denies a pending call. Only a human principal may
 // decide, and never its own request. When approving, the call is executed exactly once: only the caller
 // that wins the atomic pending->approved transition runs the executor, and an
-// execution failure is recorded, not retried.
+// execution failure is recorded, not retried. The exception is a call refused
+// by a send rate limit (nothing ran): it goes back to pending (ErrRetryLater).
 func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id string, approve bool) (*domain.Approval, error) {
 	if !decider.IsHuman() {
 		return nil, ErrNotHuman
@@ -367,6 +377,13 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 			// The call runs as its requester so services attribute what it
 			// does (for example an ingestion) to that agent.
 			result = exec(WithCall(ctx, CallInfo{AgentID: a.AgentID, RequestID: "exec_" + a.ID}), a)
+		}
+		if result == ResultRateLimited {
+			g.recordDecision(ctx, a, "approved", result, decider.ID)
+			if _, err := g.approvals.Reopen(ctx, id); err != nil {
+				return nil, err
+			}
+			return nil, ErrRetryLater
 		}
 		if err := g.approvals.SetResult(ctx, id, result); err != nil {
 			return nil, err

@@ -105,7 +105,7 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request, agent *d
 		http.Error(w, "approval not found", http.StatusNotFound)
 	case errors.Is(err, services.ErrSelfApproval), errors.Is(err, services.ErrNotHuman):
 		http.Error(w, err.Error(), http.StatusForbidden)
-	case errors.Is(err, services.ErrNotPending), errors.Is(err, services.ErrRequesterNotAuthorized):
+	case errors.Is(err, services.ErrNotPending), errors.Is(err, services.ErrRequesterNotAuthorized), errors.Is(err, services.ErrRetryLater):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case err != nil:
 		s.logger.Error("failed to decide approval", "error", err)

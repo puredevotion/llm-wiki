@@ -229,3 +229,16 @@ func TestDecideRejectsRevokedRequesterREST(t *testing.T) {
 		t.Errorf("revoked requester: %d %s", r.Code, r.Body)
 	}
 }
+
+// An approved send refused by its rate limit is a 409 that says it is pending again.
+func TestDecideRateLimitedIsConflictREST(t *testing.T) {
+	e := newAgentEnv(t)
+	ctx := context.Background()
+	e.gateway.SetExecutor(func(context.Context, *domain.Approval) string { return services.ResultRateLimited })
+	requester, _ := e.agents.Authenticate(ctx, e.limited)
+	a, _ := e.gateway.Park(ctx, requester, "kb.noop", "kb.search:read", json.RawMessage(`{"query":"x"}`))
+	r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`)
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "pending again") {
+		t.Fatalf("rate limited: %d %s", r.Code, r.Body)
+	}
+}

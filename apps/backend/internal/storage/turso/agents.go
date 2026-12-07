@@ -201,6 +201,15 @@ func (r *approvalRepo) SetResult(ctx context.Context, id, resultStatus string) e
 	return err
 }
 
+func (r *approvalRepo) Reopen(ctx context.Context, id string) (bool, error) {
+	res, err := r.q(ctx).ExecContext(ctx, "UPDATE approvals SET status = 'pending', decided_by = '', decided_at = NULL, result_status = '' WHERE id = ? AND status = 'approved'", id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 func (r *approvalRepo) ExpirePending(ctx context.Context, now time.Time) ([]*domain.Approval, error) {
 	rows, err := r.q(ctx).QueryContext(ctx, "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ? RETURNING "+approvalCols, fmtTS(now))
 	if err != nil {

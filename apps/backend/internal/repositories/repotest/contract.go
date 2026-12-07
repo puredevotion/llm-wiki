@@ -145,6 +145,21 @@ func ApprovalContract(t *testing.T, repo repositories.ApprovalRepository) {
 	if len(pending) != 1 || pending[0].ID != "p2" {
 		t.Fatalf("pending filter: %+v", pending)
 	}
+
+	// Reopen: only an approved approval goes back to pending, decision cleared.
+	if won, err := repo.Reopen(ctx, "p3"); err != nil || won {
+		t.Fatalf("expired approval must not reopen: %v %v", won, err)
+	}
+	if won, err := repo.Reopen(ctx, "p1"); err != nil || !won {
+		t.Fatalf("reopen: %v %v", won, err)
+	}
+	got, _ = repo.FindByID(ctx, "p1")
+	if got.Status != domain.ApprovalPending || got.DecidedBy != "" || got.DecidedAt != nil || got.ResultStatus != "" {
+		t.Fatalf("reopen must clear the decision: %+v", got)
+	}
+	if won, _ := repo.Reopen(ctx, "p1"); won {
+		t.Fatal("pending approval must not reopen")
+	}
 }
 
 func AuditContract(t *testing.T, repo repositories.AuditRepository) {

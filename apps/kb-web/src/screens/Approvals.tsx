@@ -19,6 +19,24 @@ import {
   formatWhen,
 } from "../ui/kit";
 
+// Spaces and invisible characters an agent could use to push the real value out of sight
+// (for example a recipient behind a padded display name) are shown as \uXXXX escapes.
+const HIDDEN_CHARS =
+  /[\u0080-\u00a0\u00ad\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/g;
+
+export function showArgs(args: unknown): string {
+  return (JSON.stringify(args, null, 2) ?? "").replace(
+    HIDDEN_CHARS,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
+// Result statuses that mean an approved call did not do what was approved.
+function failedResult(a: Approval): string | undefined {
+  const r = a.result_status;
+  return a.status === "approved" && r && r !== "ok" && r !== "approved" ? r : undefined;
+}
+
 export function ApprovalsPanel(): React.JSX.Element {
   const { api, principal } = useApp();
   const directory = useDirectory();
@@ -32,7 +50,11 @@ export function ApprovalsPanel(): React.JSX.Element {
     setBusy(a.id);
     setError(undefined);
     try {
-      await api.decide(a.id, decision);
+      const decided = await api.decide(a.id, decision);
+      const failed = failedResult(decided);
+      if (failed) {
+        setError(`${a.tool} was approved but failed when it ran (${failed}). It was not retried.`);
+      }
       approvals.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Decision failed");
@@ -57,20 +79,22 @@ export function ApprovalsPanel(): React.JSX.Element {
           </XStack>
           <Muted>requested by {directory.actorName(a.agent_id)}</Muted>
         </XStack>
+        <Muted>capability {a.capability}</Muted>
         {a.args !== undefined ? (
           <pre
             aria-label={`Arguments of ${a.tool}`}
             style={{
               margin: 0,
               padding: 12,
-              overflowX: "auto",
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
               borderRadius: 12,
               background: "var(--bgRaised)",
               color: "var(--text)",
               fontSize: 13,
             }}
           >
-            {JSON.stringify(a.args, null, 2)}
+            {showArgs(a.args)}
           </pre>
         ) : null}
         <Muted>
@@ -81,6 +105,9 @@ export function ApprovalsPanel(): React.JSX.Element {
               ? `decided by ${directory.actorName(a.decided_by)}`
               : "closed"}
         </Muted>
+        {failedResult(a) ? (
+          <Text color="danger">Failed when run ({failedResult(a)}): nothing was retried.</Text>
+        ) : null}
         {a.status === "pending" ? (
           <XStack gap="3" flexWrap="wrap">
             <button

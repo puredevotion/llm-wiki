@@ -24,6 +24,7 @@ func TestAgentReposSurfaceDatabaseErrors(t *testing.T) {
 	_, checks["approvals.list"] = s.Approvals().List(ctx, "", 1)
 	_, checks["approvals.decide"] = s.Approvals().Decide(ctx, "a", domain.ApprovalApproved, "h", now)
 	checks["approvals.result"] = s.Approvals().SetResult(ctx, "a", "ok")
+	_, checks["approvals.reopen"] = s.Approvals().Reopen(ctx, "a")
 	_, checks["approvals.expire"] = s.Approvals().ExpirePending(ctx, now)
 	checks["audit.append"] = s.Audit().Append(ctx, &domain.AuditEntry{ID: "1"})
 	_, checks["audit.list"] = s.Audit().List(ctx, "a", 1)

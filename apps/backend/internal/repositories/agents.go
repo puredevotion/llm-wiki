@@ -32,6 +32,10 @@ type ApprovalRepository interface {
 	// wins a race.
 	Decide(ctx context.Context, id string, status domain.ApprovalStatus, by string, at time.Time) (bool, error)
 	SetResult(ctx context.Context, id, resultStatus string) error
+	// Reopen atomically moves an approved approval back to pending, clearing
+	// its decision and result, for a call that never ran (rate limited). It
+	// reports false when the approval was not approved.
+	Reopen(ctx context.Context, id string) (bool, error)
 	// ExpirePending marks pending approvals whose expiry is at or before now
 	// as expired and returns exactly the approvals it changed.
 	ExpirePending(ctx context.Context, now time.Time) ([]*domain.Approval, error)

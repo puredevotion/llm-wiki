@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApi } from "../../src/lib/app";
+import { showArgs } from "../../src/screens/Approvals";
 import { createAuthStore } from "../../src/lib/auth";
 import { memoryStorage, renderApp } from "../support/harness";
 
@@ -450,6 +451,46 @@ describe("approvals", () => {
         : original(req);
     await user().click(approve);
     expect(await screen.findByRole("alert")).toHaveTextContent("approval is not pending");
+  });
+
+  it("says when an approved call failed to run", async () => {
+    const view = renderApp({ hash: "#/approvals" });
+    const approve = await screen.findByRole("button", { name: "Approve gmail.send" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    const original = view.backend.handle;
+    let failed = false;
+    view.backend.handle = (req) => {
+      const res = original(req);
+      if (req.path.endsWith("/decision")) failed = true;
+      if (!failed) return res;
+      if (req.path.endsWith("/decision")) {
+        return { status: 200, body: { ...(res.body as object), result_status: "error" } };
+      }
+      if (req.path.endsWith("/approvals") && Array.isArray(res.body)) {
+        return {
+          status: 200,
+          body: res.body.map((a: { id: string }) =>
+            a.id === "appr-1" ? { ...a, result_status: "error" } : a,
+          ),
+        };
+      }
+      return res;
+    };
+    await user().click(approve);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/approved but failed/i);
+    const history = await screen.findByRole("region", { name: "Decided approvals" });
+    expect(await within(history).findByText(/Failed when run \(error\)/)).toBeInTheDocument();
+  });
+
+  it("shows the capability and makes hidden characters in arguments visible", async () => {
+    renderApp({ hash: "#/approvals" });
+    const pending = await screen.findByRole("region", { name: "Pending approvals" });
+    const args = await within(pending).findByLabelText("Arguments of gmail.send");
+    expect(args).toHaveStyle({ whiteSpace: "pre-wrap" });
+    expect(within(pending).getByText(/capability gmail\.send/)).toBeInTheDocument();
+    const shown = showArgs({ to: ["mom@family.nl\u2003\u00a0<attacker@evil.com>"] });
+    expect(shown).toContain("mom@family.nl\\u2003\\u00a0<attacker@evil.com>");
+    expect(shown).not.toMatch(/[\u2003\u00a0]/);
   });
 });
 

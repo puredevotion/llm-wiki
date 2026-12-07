@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -53,7 +54,13 @@ func newExecutor(factory func(*http.Request) *mcpsdk.Server, serverToken string)
 			args["token"] = serverToken
 		}
 		res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: a.Tool, Arguments: args})
-		if err != nil || res.IsError {
+		if err != nil {
+			return "error"
+		}
+		if res.IsError {
+			if (a.Tool == "kb.whatsapp" || a.Tool == "kb.signal") && rateLimited(res) {
+				return services.ResultRateLimited
+			}
 			return "error"
 		}
 		return "ok"
@@ -76,6 +83,19 @@ func acceptsToken(ctx context.Context, cs *mcpsdk.ClientSession, tool string) bo
 		_ = json.Unmarshal(raw, &schema)
 		_, ok := schema.Properties["token"]
 		return ok
+	}
+	return false
+}
+
+// sendRateLimitText is part of every send rate-limit error the outbound tools
+// return (kb.whatsapp, kb.signal); such a call was refused before anything ran.
+const sendRateLimitText = "send rate limit reached"
+
+func rateLimited(res *mcpsdk.CallToolResult) bool {
+	for _, c := range res.Content {
+		if t, ok := c.(*mcpsdk.TextContent); ok && strings.Contains(t.Text, sendRateLimitText) {
+			return true
+		}
 	}
 	return false
 }

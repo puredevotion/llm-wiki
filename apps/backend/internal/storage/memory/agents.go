@@ -177,6 +177,17 @@ func (r Approvals) SetResult(_ context.Context, id, resultStatus string) error {
 	return nil
 }
 
+func (r Approvals) Reopen(_ context.Context, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.approvals[id]
+	if !ok || a.Status != domain.ApprovalApproved {
+		return false, nil
+	}
+	a.Status, a.DecidedBy, a.DecidedAt, a.ResultStatus = domain.ApprovalPending, "", nil, ""
+	return true, nil
+}
+
 func (r Approvals) ExpirePending(_ context.Context, now time.Time) ([]*domain.Approval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
