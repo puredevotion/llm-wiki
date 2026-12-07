@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 
@@ -18,6 +19,11 @@ func NewHandler(cfg config.Config, logger *slog.Logger, ingestion *services.Inge
 	// Approved calls run through an internal, ungated server instance.
 	o.gate.Gateway.SetAgentLookup(o.gate.Agents.Lookup)
 	o.gate.Gateway.SetExecutor(newExecutor(mcpServerFactory(cfg, logger, ingestion, searchSvc, idSvc, timeSvc, append(ungatedTaskOptions(o), WithActivity(o.activity))...), cfg.AgentToken))
+	o.gate.Gateway.SetCapabilityCheck(func(tool string, raw json.RawMessage) string {
+		var args map[string]any
+		_ = json.Unmarshal(raw, &args)
+		return capabilityFor(tool, args)
+	})
 	return requireAgent(o.gate.Agents, logger, handler)
 }
 

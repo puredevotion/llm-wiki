@@ -84,7 +84,7 @@ func TestApprovalsAndAuditREST(t *testing.T) {
 	e := newAgentEnv(t)
 	ctx := context.Background()
 	requester, _ := e.agents.Authenticate(ctx, e.limited)
-	a, err := e.gateway.Park(ctx, requester, "kb.noop", "kb.search:read", json.RawMessage(`{"query":"x"}`))
+	a, err := e.gateway.Park(ctx, requester, "kb.search", "kb.search:read", json.RawMessage(`{"query":""}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestDecideRejectsRevokedRequesterREST(t *testing.T) {
 	e := newAgentEnv(t)
 	ctx := context.Background()
 	requester, _ := e.agents.Authenticate(ctx, e.limited)
-	a, _ := e.gateway.Park(ctx, requester, "kb.noop", "kb.search:read", json.RawMessage(`{"query":"x"}`))
+	a, _ := e.gateway.Park(ctx, requester, "kb.search", "kb.search:read", json.RawMessage(`{"query":""}`))
 	owner, _ := e.agents.Authenticate(ctx, "owner")
 	if err := e.agents.Revoke(ctx, owner, requester.ID); err != nil {
 		t.Fatal(err)
@@ -236,9 +236,23 @@ func TestDecideRateLimitedIsConflictREST(t *testing.T) {
 	ctx := context.Background()
 	e.gateway.SetExecutor(func(context.Context, *domain.Approval) string { return services.ResultRateLimited })
 	requester, _ := e.agents.Authenticate(ctx, e.limited)
-	a, _ := e.gateway.Park(ctx, requester, "kb.noop", "kb.search:read", json.RawMessage(`{"query":"x"}`))
+	a, _ := e.gateway.Park(ctx, requester, "kb.search", "kb.search:read", json.RawMessage(`{"query":""}`))
 	r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`)
 	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "pending again") {
 		t.Fatalf("rate limited: %d %s", r.Code, r.Body)
+	}
+}
+
+// A stored capability that does not match the tool call is refused (409), never run.
+func TestDecideRelabelledApprovalIsConflictREST(t *testing.T) {
+	e := newAgentEnv(t)
+	ctx := context.Background()
+	runs := 0
+	e.gateway.SetExecutor(func(context.Context, *domain.Approval) string { runs++; return "ok" })
+	requester, _ := e.agents.Authenticate(ctx, e.limited)
+	a, _ := e.gateway.Park(ctx, requester, "kb.ingest_summary", "kb.search:read", json.RawMessage(`{"query":"x"}`))
+	r := e.do("POST", "/api/v1/approvals/"+a.ID+"/decision", "owner", `{"decision":"approve"}`)
+	if r.Code != http.StatusConflict || runs != 0 {
+		t.Fatalf("relabelled: %d %s runs=%d", r.Code, r.Body, runs)
 	}
 }

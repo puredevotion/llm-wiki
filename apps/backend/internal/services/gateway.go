@@ -68,6 +68,18 @@ type GatewayService struct {
 	mu       sync.RWMutex
 	executor Executor
 	lookup   AgentLookup
+	capFor   CapabilityFunc
+}
+
+// CapabilityFunc maps a tool call to its capability, as the gate does when it parks it.
+type CapabilityFunc func(tool string, args json.RawMessage) string
+
+// SetCapabilityCheck installs the mapping Decide re-derives the capability with before running an
+// approved call: the stored tool and capability are not covered by the args hash.
+func (g *GatewayService) SetCapabilityCheck(f CapabilityFunc) {
+	g.mu.Lock()
+	g.capFor = f
+	g.mu.Unlock()
 }
 
 // WithEvents turns on domain events: every audit row, approval and approval
@@ -361,8 +373,12 @@ func (g *GatewayService) Decide(ctx context.Context, decider *domain.Agent, id s
 		if err != nil {
 			return nil, err
 		}
-		// Run exactly what was approved.
-		if h, _ := SummarizeArgs(a.Args); h != a.ArgsHash {
+		// Run exactly what was approved: the args, and the tool and capability the approver saw.
+		g.mu.RLock()
+		capFor := g.capFor
+		g.mu.RUnlock()
+		h, _ := SummarizeArgs(a.Args)
+		if h != a.ArgsHash || (capFor != nil && capFor(a.Tool, a.Args) != a.Capability) {
 			_ = g.approvals.SetResult(ctx, id, "rejected_args_mismatch")
 			g.recordDecision(ctx, a, "denied", "rejected_args_mismatch", decider.ID)
 			return nil, ErrArgsMismatch

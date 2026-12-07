@@ -82,3 +82,66 @@ func TestDecideRefusesTamperedArgs(t *testing.T) {
 		t.Errorf("result: %+v", got)
 	}
 }
+
+// relabelledApprovals changes the stored capability (or tool) but leaves args and hash alone.
+type relabelledApprovals struct {
+	failApprovals
+	tool, capability string
+}
+
+func (r relabelledApprovals) FindByID(ctx context.Context, id string) (*domain.Approval, error) {
+	a, err := r.failApprovals.FindByID(ctx, id)
+	if a != nil {
+		if r.tool != "" {
+			a.Tool = r.tool
+		}
+		if r.capability != "" {
+			a.Capability = r.capability
+		}
+	}
+	return a, err
+}
+
+// The capability the approver saw and policy re-checked must be the one the tool call maps to:
+// a swapped tool or capability with intact args is refused before anything runs.
+func TestDecideRefusesRelabelledToolOrCapability(t *testing.T) {
+	capFor := func(tool string, args json.RawMessage) string {
+		var m map[string]any
+		_ = json.Unmarshal(args, &m)
+		if tool == "kb.mail" && m["action"] == "send" {
+			return "gmail.send"
+		}
+		return "unmapped." + tool
+	}
+	for name, r := range map[string]relabelledApprovals{
+		"capability": {capability: "gmail.draft"},
+		"tool":       {tool: "kb.other"},
+	} {
+		g, st, _ := newGateway(t)
+		ctx := context.Background()
+		runs := 0
+		r.failApprovals = failApprovals{Approvals: st.Approvals()}
+		g.approvals = r
+		g.SetCapabilityCheck(capFor)
+		g.SetExecutor(func(context.Context, *domain.Approval) string { runs++; return "ok" })
+		a, err := g.Park(ctx, requester, "kb.mail", "gmail.send", json.RawMessage(`{"action":"send"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := g.Decide(ctx, admin, a.ID, true); !errors.Is(err, ErrArgsMismatch) {
+			t.Fatalf("%s: want ErrArgsMismatch, got %v", name, err)
+		}
+		if runs != 0 {
+			t.Fatalf("%s: relabelled call executed", name)
+		}
+	}
+	// Untouched: runs.
+	g, _, _ := newGateway(t)
+	ctx := context.Background()
+	g.SetCapabilityCheck(capFor)
+	g.SetExecutor(func(context.Context, *domain.Approval) string { return "ok" })
+	a, _ := g.Park(ctx, requester, "kb.mail", "gmail.send", json.RawMessage(`{"action":"send"}`))
+	if got, err := g.Decide(ctx, admin, a.ID, true); err != nil || got.ResultStatus != "ok" {
+		t.Fatalf("intact: %+v %v", got, err)
+	}
+}
