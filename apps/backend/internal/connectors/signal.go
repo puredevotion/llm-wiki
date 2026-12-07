@@ -106,5 +106,18 @@ func (b *SignalBridge) Send(ctx context.Context, recipients []string, text strin
 	}
 	b.sends = append(b.sends, now)
 	b.mu.Unlock()
-	return c.Send(ctx, recipients, text)
+	if err := c.Send(ctx, recipients, text); err != nil {
+		// Not delivered (rejected or bridge unreachable): give the slot back, so failed approved
+		// sends cannot use up the budget for the ones that follow.
+		b.mu.Lock()
+		for i, t := range b.sends {
+			if t.Equal(now) {
+				b.sends = append(b.sends[:i:i], b.sends[i+1:]...)
+				break
+			}
+		}
+		b.mu.Unlock()
+		return err
+	}
+	return nil
 }

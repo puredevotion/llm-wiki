@@ -124,3 +124,30 @@ func TestSignalBridgeNotConfigured(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// Sends the bridge rejects or never receives do not use up the hourly budget.
+func TestSignalBridgeFailedSendsGiveTheSlotBack(t *testing.T) {
+	var fail atomic.Bool
+	var n int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			http.Error(w, "unregistered", http.StatusBadRequest)
+			return
+		}
+		atomic.AddInt32(&n, 1)
+		w.WriteHeader(201)
+	}))
+	t.Cleanup(srv.Close)
+	b := NewSignalBridge(creds(srv.URL))
+	ctx := context.Background()
+	fail.Store(true)
+	for i := 0; i < SignalSendsPerHour; i++ {
+		if err := b.Send(ctx, []string{"+31600000001"}, "x"); err == nil || errors.Is(err, ErrSignalRateLimited) {
+			t.Fatalf("send %d: %v", i, err)
+		}
+	}
+	fail.Store(false)
+	if err := b.Send(ctx, []string{"+31600000001"}, "ok"); err != nil || n != 1 {
+		t.Fatalf("a valid send after failed ones must go out: %v", err)
+	}
+}

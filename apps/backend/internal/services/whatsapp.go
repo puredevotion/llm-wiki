@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"llm-wiki/apps/backend/internal/clients/whatsapp"
 )
@@ -152,7 +153,7 @@ func (s *WhatsAppService) Messages(ctx context.Context, since time.Time, chat st
 	return out, nil
 }
 
-func (s *WhatsAppService) takeSendSlot() error {
+func (s *WhatsAppService) takeSendSlot() (time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.now()
@@ -164,25 +165,45 @@ func (s *WhatsAppService) takeSendSlot() error {
 	}
 	s.sends = kept
 	if len(s.sends) >= s.max {
-		return &whatsapp.RateLimitError{RetryAfter: s.sends[0].Add(s.window).Sub(t)}
+		return t, &whatsapp.RateLimitError{RetryAfter: s.sends[0].Add(s.window).Sub(t)}
 	}
 	s.sends = append(s.sends, t)
-	return nil
+	return t, nil
 }
 
 // Send sends a text message. The caller (the MCP gate) has already decided it is allowed
 // or approved.
 func (s *WhatsAppService) Send(ctx context.Context, to, text string) error {
 	to = strings.TrimSpace(to)
-	if to == "" || strings.TrimSpace(text) == "" || len(text) > whatsappMaxText {
+	// The limit counts UTF-16 units, as the bridge (JavaScript) does, not bytes.
+	if to == "" || strings.TrimSpace(text) == "" || len(utf16.Encode([]rune(text))) > whatsappMaxText {
 		return ErrInvalidWhatsAppMessage
 	}
 	b, err := s.bridge(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.takeSendSlot(); err != nil {
+	at, err := s.takeSendSlot()
+	if err != nil {
 		return err
 	}
-	return b.Send(ctx, to, text)
+	err = b.Send(ctx, to, text)
+	// A send the bridge refused (bad recipient, not connected, its own rate limit) was never
+	// delivered: it must not use up the budget for approved sends that follow.
+	if errors.Is(err, whatsapp.ErrBadRequest) || errors.Is(err, whatsapp.ErrNotConnected) || errors.Is(err, whatsapp.ErrRateLimited) {
+		s.releaseSendSlot(at)
+	}
+	return err
+}
+
+// releaseSendSlot gives back the slot taken at time at.
+func (s *WhatsAppService) releaseSendSlot(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, t := range s.sends {
+		if t.Equal(at) {
+			s.sends = append(s.sends[:i:i], s.sends[i+1:]...)
+			return
+		}
+	}
 }

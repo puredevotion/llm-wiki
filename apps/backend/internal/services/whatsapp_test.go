@@ -175,3 +175,32 @@ func TestNewWhatsAppServiceDefaultClient(t *testing.T) {
 		t.Fatal("bad url accepted")
 	}
 }
+
+// Sends the bridge rejects or cannot deliver do not use up the rate limit.
+func TestWhatsAppRejectedSendsGiveTheSlotBack(t *testing.T) {
+	s, b, _, _ := newWA(t)
+	ctx := context.Background()
+	for _, e := range []error{whatsapp.ErrBadRequest, whatsapp.ErrNotConnected, &whatsapp.RateLimitError{RetryAfter: time.Second}} {
+		b.sendErr = e
+		for i := 0; i < 3; i++ {
+			if err := s.Send(ctx, "abc", "x"); !errors.Is(err, e) {
+				t.Fatalf("err = %v", err)
+			}
+		}
+	}
+	b.sendErr = nil
+	if err := s.Send(ctx, "31611111111", "ok"); err != nil {
+		t.Fatalf("a valid send after rejected ones must go out: %v", err)
+	}
+}
+
+// The text limit counts characters as the bridge does (UTF-16 units), not bytes.
+func TestWhatsAppTextLimitCountsCharacters(t *testing.T) {
+	s, _, _, _ := newWA(t)
+	if err := s.Send(context.Background(), "31611111111", strings.Repeat("\U0001F600", 1500)); err != nil {
+		t.Fatalf("1500 emoji (3000 UTF-16 units) must be accepted: %v", err)
+	}
+	if err := s.Send(context.Background(), "31611111111", strings.Repeat("\U0001F600", 2049)); !errors.Is(err, ErrInvalidWhatsAppMessage) {
+		t.Fatalf("4098 UTF-16 units must be refused: %v", err)
+	}
+}
