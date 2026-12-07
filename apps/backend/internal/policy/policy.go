@@ -47,6 +47,12 @@ const (
 	actionCalendarEdit = "update"
 )
 
+// Outbound messaging capabilities (kb.signal, kb.whatsapp).
+const (
+	CapSignalSend   = "signal.send"
+	CapWhatsAppSend = "whatsapp.send"
+)
+
 // WorkspaceCapability maps a kb.mail / kb.calendar action to its capability.
 // Unknown actions map to a name only a "*" grant can reach.
 func WorkspaceCapability(tool, action string) string {
@@ -78,11 +84,12 @@ func Floor(d Decision, capability string, args map[string]any) Decision {
 }
 
 // approvalFloor lists the actions on the real world that are never allowed
-// without a human, whatever the grant tier: sending mail, deleting events and
-// editing existing events. A grant tiered allow is lifted to approve.
+// without a human, whatever the grant tier: sending mail, Signal or WhatsApp
+// messages, deleting events and editing existing events. A grant tiered allow
+// is lifted to approve.
 func approvalFloor(capability string, args map[string]any) bool {
 	switch capability {
-	case CapGmailSend, CapCalendarDelete:
+	case CapGmailSend, CapCalendarDelete, CapSignalSend, CapWhatsAppSend:
 		return true
 	case CapCalendarWrite:
 		a, _ := args["action"].(string)

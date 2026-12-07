@@ -161,6 +161,18 @@ func TestSignalSendNeedsApproval(t *testing.T) {
 	}
 }
 
+// An allow grant does not skip the human: the built-in floor parks every send.
+func TestSignalSendWithAllowGrantIsStillParked(t *testing.T) {
+	for _, p := range []string{"signal.*", "signal.send"} {
+		e := newSignalEnv(t, []domain.Grant{{Pattern: p, Tier: domain.TierAllow}})
+		r := call(t, e.connect(t, e.agent), "kb.signal", map[string]any{"action": "send", "recipients": []string{"+31600000001"}, "text": "x"})
+		sc, _ := r.StructuredContent.(map[string]any)
+		if sc["status"] != "pending_approval" || e.bridge.count() != 0 {
+			t.Fatalf("%s: send at allow must be parked: %s", p, text(r))
+		}
+	}
+}
+
 func TestSignalReadOnlyAgentCannotSend(t *testing.T) {
 	e := newSignalEnv(t, []domain.Grant{{Pattern: "signal.read", Tier: domain.TierAllow}})
 	cs := e.connect(t, e.agent)

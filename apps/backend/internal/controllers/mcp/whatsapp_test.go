@@ -167,29 +167,40 @@ func TestWhatsAppSendIsParkedThenSentOnApproval(t *testing.T) {
 	}
 }
 
-func TestWhatsAppSendWithAllowGrantSendsAndRejectsBadInput(t *testing.T) {
+// An allow grant does not skip the human: the built-in floor parks every send.
+// Bad input is still refused when the approved call runs.
+func TestWhatsAppSendWithAllowGrantIsStillParked(t *testing.T) {
 	e := newWAEnv(t)
-	agent := e.agent(t, "trusted", domain.Grant{Pattern: "whatsapp.send", Tier: domain.TierAllow})
+	agent := e.agent(t, "trusted", domain.Grant{Pattern: "whatsapp.*", Tier: domain.TierAllow})
 	ctx := context.Background()
-	res := mustCall(t, ctx, agent, "kb.whatsapp", map[string]any{"action": "send", "to": "31611111111", "text": "hoi"})
-	if out := structured(t, res); out["status"] != "sent" {
-		t.Fatalf("send: %v", out)
+	approve := func(args map[string]any) string {
+		t.Helper()
+		res := mustCall(t, ctx, agent, "kb.whatsapp", args)
+		sc, _ := res.StructuredContent.(map[string]any)
+		id, _ := sc["approval_id"].(string)
+		if res.IsError || sc["status"] != "pending_approval" || id == "" {
+			t.Fatalf("%v: expected pending approval: %s", args, text(res))
+		}
+		if len(e.sentList()) != 0 {
+			t.Fatal("sent before approval")
+		}
+		if _, err := e.gate.Gateway.Decide(ctx, e.human, id, true); err != nil {
+			t.Fatal(err)
+		}
+		a, _ := e.store.Approvals().FindByID(ctx, id)
+		return a.ResultStatus
 	}
 	for _, args := range []map[string]any{
 		{"action": "send", "text": "x"},
 		{"action": "send", "to": "316"},
 		{"action": "bogus"},
 	} {
-		if res := mustCall(t, ctx, agent, "kb.whatsapp", args); !res.IsError {
+		if r := approve(args); r == "ok" {
 			t.Errorf("%v accepted", args)
 		}
 	}
-	// Rate limit: the sixth send within a minute fails (default limit 6, one already used + 4 more ok).
-	for i := 0; i < 5; i++ {
-		mustCall(t, ctx, agent, "kb.whatsapp", map[string]any{"action": "send", "to": "31611111111", "text": "n"})
-	}
-	if res := mustCall(t, ctx, agent, "kb.whatsapp", map[string]any{"action": "send", "to": "31611111111", "text": "over"}); !res.IsError || !strings.Contains(text(res), "rate limit") {
-		t.Fatalf("expected rate limit: %s", text(res))
+	if r := approve(map[string]any{"action": "send", "to": "31611111111", "text": "hoi"}); r != "ok" || len(e.sentList()) != 1 {
+		t.Fatalf("approved send: %s sent=%v", r, e.sentList())
 	}
 }
 

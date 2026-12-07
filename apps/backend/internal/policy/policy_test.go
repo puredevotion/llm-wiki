@@ -147,3 +147,22 @@ func TestWorkspaceCapabilityAndFloor(t *testing.T) {
 		t.Fatal("floor must not touch create or deny")
 	}
 }
+
+// Outbound messages to third parties are never sent without a human, whatever
+// the grant tier.
+func TestFloorLiftsOutboundMessagesToApprove(t *testing.T) {
+	allow := Decision{Effect: Allow}
+	for _, c := range []string{CapSignalSend, CapWhatsAppSend} {
+		if Floor(allow, c, map[string]any{"action": "send"}).Effect != Approve {
+			t.Errorf("%s at allow must be lifted to approve", c)
+		}
+		if Floor(Decision{Effect: Deny}, c, nil).Effect != Deny {
+			t.Errorf("%s deny must stay deny", c)
+		}
+	}
+	for _, c := range []string{"signal.read", "whatsapp.read"} {
+		if Floor(allow, c, nil).Effect != Allow {
+			t.Errorf("%s must stay allow", c)
+		}
+	}
+}
