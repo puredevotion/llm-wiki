@@ -52,7 +52,7 @@ func New(baseURL, token string) (*Client, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("whatsapp bridge: url must be an http(s) URL with a host")
 	}
-	return &Client{base: strings.TrimRight(u.String(), "/"), token: token, http: &http.Client{Timeout: 15 * time.Second}}, nil
+	return &Client{base: strings.TrimRight(u.String(), "/"), token: token, http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: noRedirects}}, nil
 }
 
 // Status is the bridge connection state: disconnected, qr or connected.
@@ -75,6 +75,10 @@ type Message struct {
 	Time   time.Time `json:"time"`
 	Text   string    `json:"text"`
 }
+
+// noRedirects keeps every request on the configured bridge: a 3xx is returned as is and treated as
+// a bridge error, so the message body and the bearer token are never re-sent to another location.
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any, out any) error {
 	var rdr io.Reader

@@ -70,8 +70,12 @@ func New(baseURL, number, token string) (*Client, error) {
 		return nil, errors.New("signal: number must be in E.164 format, for example +31612345678")
 	}
 	return &Client{base: strings.TrimRight(u.String(), "/"), number: number, token: token,
-		http: &http.Client{Timeout: 30 * time.Second}}, nil
+		http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: noRedirects}}, nil
 }
+
+// noRedirects keeps every request on the configured bridge: a 3xx is returned as is and treated as
+// an error, so the message body and the bearer token are never re-sent to another location.
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte, limit int64) ([]byte, error) {
 	var rd io.Reader

@@ -213,3 +213,22 @@ func TestSendValidation(t *testing.T) {
 		t.Fatal("ValidNumber")
 	}
 }
+
+// A redirect is an error: the message body and the bearer token must never be re-sent elsewhere.
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	var collected int
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { collected++ }))
+	t.Cleanup(other.Close)
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/collect", http.StatusTemporaryRedirect)
+	}, "tok")
+	if err := c.Send(context.Background(), []string{"+31600000001"}, "hi"); err == nil {
+		t.Fatal("a redirect must fail")
+	}
+	if _, err := c.Status(context.Background()); err == nil {
+		t.Fatal("a redirect must fail")
+	}
+	if collected != 0 {
+		t.Fatalf("the request was re-sent to the redirect target %d times", collected)
+	}
+}

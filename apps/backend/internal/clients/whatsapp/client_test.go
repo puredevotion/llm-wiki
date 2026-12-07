@@ -179,3 +179,24 @@ func TestTimeoutAndBadJSON(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A redirect is an error: the message body and the bearer token must never be re-sent elsewhere.
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	var collected int
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { collected++ }))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/collect", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Send(context.Background(), "31611111111", "hi"); !errors.Is(err, ErrBridge) {
+		t.Fatalf("a redirect must be a bridge error: %v", err)
+	}
+	if collected != 0 {
+		t.Fatalf("the request was re-sent to the redirect target %d times", collected)
+	}
+}
