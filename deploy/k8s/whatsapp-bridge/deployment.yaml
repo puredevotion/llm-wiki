@@ -1,0 +1,80 @@
+# One replica, Recreate: two pods on the same WhatsApp session would log each other out.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wa-bridge
+  namespace: kbase
+  labels:
+    app.kubernetes.io/name: wa-bridge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wa-bridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wa-bridge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000   # the "node" user of the image
+        runAsGroup: 1000
+        fsGroup: 1000     # makes the volume writable for it
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wa-bridge
+          image: REGISTRY.example/wa-bridge:0.1.0   # replace with the Zot image reference
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8787
+          env:
+            - name: WA_BRIDGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wa-bridge-token
+                  key: token
+            - name: WA_BRIDGE_HOST
+              value: "0.0.0.0"   # the NetworkPolicy restricts who can reach it
+            - name: WA_BRIDGE_PORT
+              value: "8787"
+            - name: WA_AUTH_DIR
+              value: /data/auth
+            - name: WA_SEND_PER_MINUTE
+              value: "6"
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: wa-bridge-data
+        - name: tmp
+          emptyDir: {}
