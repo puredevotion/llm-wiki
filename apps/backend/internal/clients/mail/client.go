@@ -273,7 +273,8 @@ func textBody(ctype, cte string, body io.Reader) string {
 	return strings.ReplaceAll(string(decodeBody(cte, body)), "\r\n", "\n")
 }
 
-// SaveDraft stores a draft in the drafts mailbox and returns the raw size. Nothing is sent.
+// SaveDraft stores a draft in the drafts mailbox and returns its UID there (0 when the server
+// does not report it). Nothing is sent.
 func (c *Client) SaveDraft(ctx context.Context, o Outgoing) (int, error) {
 	raw, _, err := buildRaw(c.cfg.From, o, time.Now())
 	if err != nil {
@@ -291,10 +292,15 @@ func (c *Client) SaveDraft(ctx context.Context, o Outgoing) (int, error) {
 	if err := cmd.Close(); err != nil {
 		return 0, fmt.Errorf("mail: save draft: %w", err)
 	}
-	if _, err := cmd.Wait(); err != nil {
+	data, err := cmd.Wait()
+	if err != nil {
 		return 0, fmt.Errorf("mail: save draft: %w", err)
 	}
-	return len(raw), nil
+	// The UID comes from APPENDUID (UIDPLUS, which Gmail supports); 0 means unknown.
+	if data == nil {
+		return 0, nil
+	}
+	return int(data.UID), nil
 }
 
 // Send delivers a mail over SMTP as the user. Callers must confirm with the user first.

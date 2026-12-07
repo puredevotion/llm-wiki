@@ -154,16 +154,22 @@ func TestBadPassword(t *testing.T) {
 func TestDraftSearchGet(t *testing.T) {
 	c, _ := newClient(t)
 	ctx := context.Background()
-	if _, err := c.SaveDraft(ctx, Outgoing{To: []string{"anca@yonder.example"}, Subject: "Vervolgvraag project based", Body: "Hoi Anca,\nhoe zit het met overhead?"}); err != nil {
+	uid1, err := c.SaveDraft(ctx, Outgoing{To: []string{"anca@yonder.example"}, Subject: "Vervolgvraag project based", Body: "Hoi Anca,\nhoe zit het met overhead?"})
+	if err != nil {
 		t.Fatalf("SaveDraft: %v", err)
 	}
-	if _, err := c.SaveDraft(ctx, Outgoing{To: []string{"x@y.nl"}, Subject: "Café ☕", Body: "ander onderwerp"}); err != nil {
+	uid2, err := c.SaveDraft(ctx, Outgoing{To: []string{"x@y.nl"}, Subject: "Café ☕", Body: "ander onderwerp"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	box := c.cfg.DraftsMailbox
 	all, err := c.Search(ctx, box, Criteria{}, 10)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("all = %v, %v", all, err)
+	}
+	// SaveDraft returns the draft's UID in the drafts mailbox (APPENDUID), not its size.
+	if int(all[1].UID) != uid1 || int(all[0].UID) != uid2 {
+		t.Errorf("draft uids %d %d, mailbox has %d %d", uid1, uid2, all[1].UID, all[0].UID)
 	}
 	if all[0].UID < all[1].UID {
 		t.Error("newest first expected")
