@@ -70,7 +70,7 @@ func toEvent(e gcalendar.Event) CalendarEvent {
 		return x.Date
 	}
 	d, _ := truncate(e.Description, 2000)
-	return CalendarEvent{ID: e.ID, Summary: e.Summary, Description: d, Location: e.Location, Start: t(e.Start), End: t(e.End), Link: e.HTMLLink}
+	return CalendarEvent{ID: e.ID, Summary: capHeader(e.Summary), Description: d, Location: capHeader(e.Location), Start: t(e.Start), End: t(e.End), Link: e.HTMLLink}
 }
 
 // eventTime parses a start/end value: a plain date means all-day.

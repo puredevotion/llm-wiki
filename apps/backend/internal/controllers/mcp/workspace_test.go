@@ -39,7 +39,7 @@ type fakeMail struct {
 	sent, drafted       []mail.Outgoing
 	gotBox              string
 	gotLimit            int
-	body                string
+	body, header        string // header: From/To/Cc/Subject of Get when set
 	hits                []mail.Summary
 	nilMsg              bool
 	searchErr, getErr   error
@@ -53,6 +53,9 @@ func (f *fakeMail) Search(_ context.Context, box string, _ mail.Criteria, limit 
 func (f *fakeMail) Get(_ context.Context, _ string, uid uint32) (*mail.Message, error) {
 	if f.getErr != nil || f.nilMsg {
 		return nil, f.getErr
+	}
+	if f.header != "" {
+		return &mail.Message{UID: uid, From: f.header, To: f.header, Cc: f.header, Subject: f.header, Body: f.body, Date: time.Unix(0, 0).UTC()}, nil
 	}
 	return &mail.Message{UID: uid, From: "a@x.org", Subject: "hi", Body: f.body, Date: time.Unix(0, 0).UTC()}, nil
 }

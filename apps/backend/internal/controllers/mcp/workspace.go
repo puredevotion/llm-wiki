@@ -180,6 +180,18 @@ func clampLimit(n, def, max int) int {
 	return n
 }
 
+// maxHeaderChars caps header-like fields from outside (mail from, to, cc, subject; event summary
+// and location), so they cannot carry more text into the agent context than a header needs.
+const maxHeaderChars = 500
+
+// capHeader truncates an untrusted header-like field and marks the cut.
+func capHeader(s string) string {
+	if c, cut := truncate(s, maxHeaderChars); cut {
+		return c + " [truncated]"
+	}
+	return s
+}
+
 func truncate(s string, max int) (string, bool) {
 	if utf8.RuneCountInString(s) <= max {
 		return s, false
@@ -290,7 +302,7 @@ func mailHandler(w *Workspace, agentToken string) func(context.Context, *mcpsdk.
 				if i == lim {
 					break
 				}
-				res.Hits = append(res.Hits, MailHit{UID: h.UID, From: h.From, Subject: h.Subject, Date: h.Date.Format(time.RFC3339)})
+				res.Hits = append(res.Hits, MailHit{UID: h.UID, From: capHeader(h.From), Subject: capHeader(h.Subject), Date: h.Date.Format(time.RFC3339)})
 			}
 			res.Summary = fmt.Sprintf("searched %s: %d hits", mailbox, len(res.Hits))
 			return nil, res, nil
@@ -304,7 +316,7 @@ func mailHandler(w *Workspace, agentToken string) func(context.Context, *mcpsdk.
 			}
 			body, cut := truncate(m.Body, clampLimit(in.MaxChars, defaultBodyChar, maxBodyChar))
 			return nil, MailOutput{Status: "ok", Notice: untrustedNotice, Summary: fmt.Sprintf("read mail uid %d", m.UID),
-				Message: &MailMessage{UID: m.UID, From: m.From, To: m.To, Cc: m.Cc, Subject: m.Subject, MessageID: m.MessageID,
+				Message: &MailMessage{UID: m.UID, From: capHeader(m.From), To: capHeader(m.To), Cc: capHeader(m.Cc), Subject: capHeader(m.Subject), MessageID: m.MessageID,
 					Date: m.Date.Format(time.RFC3339), Body: body, Truncated: cut}}, nil
 		case "draft":
 			uid, err := c.SaveDraft(ctx, out)
