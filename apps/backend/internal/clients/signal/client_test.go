@@ -2,6 +2,7 @@ package signal
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -118,7 +119,9 @@ func TestReceive(t *testing.T) {
 		t.Fatalf("%+v", msgs)
 	}
 	msgs, _ = c.Receive(context.Background(), 0, 0)
-	if len(msgs) != 2 || msgs[1].From != "+31600000002" || msgs[1].Group != "abc=" {
+	// signal-cli reports the internal group id; the REST API addresses groups as
+	// "group." + base64(internal id), so Group must be returned in that form.
+	if len(msgs) != 2 || msgs[1].From != "+31600000002" || msgs[1].Group != "group.YWJjPQ==" {
 		t.Fatalf("%+v", msgs)
 	}
 	if q["max_messages"][0] != "20" || q["timeout"][0] != "1" {
@@ -206,6 +209,11 @@ func TestSendValidation(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// A sender who hides their number is known only by their ACI (a UUID); the bridge accepts it.
+	if !ValidRecipient("8a1c3f2e-1b2c-4d5e-8f90-0123456789ab") || ValidRecipient("8a1c3f2e-1b2c-4d5e-8f90") ||
+		ValidRecipient("8A1C3F2E-1B2C-4D5E-8F90-0123456789AB-x") {
+		t.Fatal("ValidRecipient uuid")
+	}
 	if !ValidRecipient("+31600000001") || ValidRecipient("31600000001") {
 		t.Fatal("ValidRecipient")
 	}
@@ -252,5 +260,32 @@ func TestLinked(t *testing.T) {
 	accounts = `{`
 	if _, err := c.Linked(context.Background()); err == nil {
 		t.Fatal("bad JSON must fail")
+	}
+}
+
+func TestReceivedGroupIsAReplyAddress(t *testing.T) {
+	internal := "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE=" // 44-char base64, as signal-cli reports it
+	var sent map[string]any
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_ = json.NewDecoder(r.Body).Decode(&sent)
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		w.Write([]byte(`[{"envelope":{"sourceNumber":"+31600000002","dataMessage":{"message":"hi","groupInfo":{"groupId":"` + internal + `"}}}}]`))
+	}, "")
+	msgs, err := c.Receive(context.Background(), 1, 1)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("%v %+v", err, msgs)
+	}
+	want := "group." + base64.StdEncoding.EncodeToString([]byte(internal))
+	if msgs[0].Group != want {
+		t.Fatalf("group %q, want %q", msgs[0].Group, want)
+	}
+	if err := c.Send(context.Background(), []string{msgs[0].Group}, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if rs, _ := sent["recipients"].([]any); len(rs) != 1 || rs[0] != want {
+		t.Fatalf("sent %v", sent)
 	}
 }

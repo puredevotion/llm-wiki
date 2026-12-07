@@ -9,6 +9,7 @@ package signal
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,14 +48,18 @@ const (
 var (
 	numberRe = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
 	groupRe  = regexp.MustCompile(`^group\.[A-Za-z0-9+/=_-]{8,200}$`)
+	uuidRe   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	pngMagic = []byte("\x89PNG\r\n\x1a\n")
 )
 
 // ValidNumber reports whether s is an E.164 number.
 func ValidNumber(s string) bool { return numberRe.MatchString(s) }
 
-// ValidRecipient reports whether s is an E.164 number or a Signal group id ("group.<base64>").
-func ValidRecipient(s string) bool { return numberRe.MatchString(s) || groupRe.MatchString(s) }
+// ValidRecipient reports whether s is an E.164 number, a Signal group id ("group.<base64>") or the
+// UUID of a sender who hides their number.
+func ValidRecipient(s string) bool {
+	return numberRe.MatchString(s) || groupRe.MatchString(s) || uuidRe.MatchString(s)
+}
 
 // Client talks to one bridge for one Signal account.
 type Client struct {
@@ -174,7 +179,7 @@ type Message struct {
 	From      string `json:"from"`
 	Name      string `json:"name,omitempty"`
 	Timestamp int64  `json:"timestamp"`
-	Group     string `json:"group,omitempty"`
+	Group     string `json:"group,omitempty"` // reply address of the group ("group.<base64>"), usable as a Send recipient
 	Text      string `json:"text"`
 }
 
@@ -229,8 +234,8 @@ func (c *Client) Receive(ctx context.Context, limit, waitSeconds int) ([]Message
 		if m.From == "" {
 			m.From = e.Envelope.Source
 		}
-		if dm.GroupInfo != nil {
-			m.Group = dm.GroupInfo.GroupID
+		if dm.GroupInfo != nil && dm.GroupInfo.GroupID != "" {
+			m.Group = groupRecipient(dm.GroupInfo.GroupID)
 		}
 		if r := []rune(m.Text); len(r) > MaxReceiveText {
 			m.Text = string(r[:MaxReceiveText])
@@ -243,7 +248,14 @@ func (c *Client) Receive(ctx context.Context, limit, waitSeconds int) ([]Message
 	return out, nil
 }
 
-// Send posts a text message to up to 10 recipients (E.164 numbers or group ids).
+// groupRecipient turns signal-cli's internal group id (what receive reports in MODE=normal) into
+// the id the REST API addresses groups by: "group." + base64(internal id), as upstream
+// convertInternalGroupIdToGroupId does. The result can be passed to Send as is.
+func groupRecipient(internalID string) string {
+	return "group." + base64.StdEncoding.EncodeToString([]byte(internalID))
+}
+
+// Send posts a text message to up to 10 recipients (E.164 numbers, group ids or sender UUIDs).
 func (c *Client) Send(ctx context.Context, recipients []string, text string) error {
 	if err := c.Validate(recipients, text); err != nil {
 		return err
@@ -260,7 +272,7 @@ func (c *Client) Validate(recipients []string, text string) error {
 	}
 	for _, r := range recipients {
 		if !ValidRecipient(r) {
-			return errors.New("signal: invalid recipient: use an E.164 number (+31612345678) or a group id (group.<base64>)")
+			return errors.New("signal: invalid recipient: use an E.164 number (+31612345678), a group id (group.<base64>) or a sender UUID")
 		}
 	}
 	if strings.TrimSpace(text) == "" || len([]rune(text)) > MaxSendText {

@@ -60,4 +60,4 @@ hour and every send needs human approval), and expect to re-link occasionally.
 ## Agent tool
 
 `kb.signal` actions `status`, `messages`, `send`. `messages` consumes messages at the bridge and marks
-the output `untrusted`. `send` takes `recipients[]` (E.164 or `group.<base64>`) and `text` (max 2000).
+the output `untrusted`. `send` takes `recipients[]` (E.164, `group.<base64>` or a sender UUID; a received message's `group` is the reply address of that group) and `text` (max 2000).
