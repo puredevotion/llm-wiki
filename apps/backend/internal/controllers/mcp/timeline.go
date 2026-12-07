@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -71,6 +72,27 @@ func (e *EventInput) toDomain() (*domain.Event, error) {
 	return &domain.Event{ID: e.ID, Kind: kind, Title: e.Title, Body: e.Body, OccurredAt: occurred, StartsAt: starts, EndsAt: ends, CreatedBy: e.CreatedBy, Metadata: e.Metadata}, nil
 }
 
+// checkNotHASynced refuses to overwrite an event that syncs with Home Assistant (flagged with
+// metadata.ha_calendar, or imported from it): the next sync run would change or move that item in
+// the household calendar without the owner, which is an approve-tier action (ADR 0004). New
+// events, flagged ones too, are still recorded.
+func checkNotHASynced(ctx context.Context, timeSvc *services.TimelineService, id string) error {
+	if id == "" {
+		return nil
+	}
+	if strings.HasPrefix(id, "evt_ha_") {
+		return fmt.Errorf("event ids starting with evt_ha_ are reserved for events imported from Home Assistant")
+	}
+	existing, err := timeSvc.GetEvent(ctx, id)
+	if err != nil {
+		return err
+	}
+	if services.SyncsWithHA(existing) {
+		return fmt.Errorf("event %s syncs with Home Assistant and cannot be changed through this tool; ask the owner to change it", id)
+	}
+	return nil
+}
+
 type TimelineOutput struct {
 	ID     string          `json:"id,omitempty"`
 	Events []*domain.Event `json:"events,omitempty"`
@@ -81,7 +103,7 @@ func registerTimelineTools(server *mcpsdk.Server, logger *slog.Logger, timeSvc *
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_timeline",
 		Annotations: toolAnnotations("Manage timeline events", false),
-		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs, news). Actions: record_event (needs event), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type), unrelate_event (same fields; removes a wrong link).",
+		Description: "Record and query dated events (meetings, milestones, tasks, decisions, logs, news). Actions: record_event (needs event; an event that syncs with Home Assistant, flagged with metadata.ha_calendar or imported from it, cannot be overwritten), get_timeline (optional starts_at, ends_at, limit), relate_event (needs event_id, target_id, target_kind, rel_type), unrelate_event (same fields; removes a wrong link).",
 	}, timelineToolHandler(logger, timeSvc, agentToken))
 }
 
@@ -98,6 +120,9 @@ func timelineToolHandler(logger *slog.Logger, timeSvc *services.TimelineService,
 			}
 			ev, err := input.Event.toDomain()
 			if err != nil {
+				return nil, TimelineOutput{}, err
+			}
+			if err := checkNotHASynced(ctx, timeSvc, ev.ID); err != nil {
 				return nil, TimelineOutput{}, err
 			}
 			if err := timeSvc.RecordEvent(ctx, ev); err != nil {

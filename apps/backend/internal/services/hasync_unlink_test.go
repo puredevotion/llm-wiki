@@ -43,6 +43,7 @@ func TestUnflaggedTaskIsNotReimported(t *testing.T) {
 // Moving a task to another list creates it there and leaves the old item alone, without a duplicate.
 func TestMovedTaskIsNotReimported(t *testing.T) {
 	e := newSyncEnv(t)
+	e.svc.WithEntities([]string{list, "todo.other"}, []string{cal})
 	tk := e.task(t, NewTask{Title: "Bins", HAList: list})
 	e.run(t)
 	if _, err := e.tasks.Update(context.Background(), tk.ID, TaskPatch{HAList: ptr("todo.other")}); err != nil {
@@ -263,6 +264,7 @@ func TestConflictKBaseWinsAndKeepsTheLoser(t *testing.T) {
 func TestListWithoutDescriptionSupport(t *testing.T) {
 	e := newSyncEnv(t)
 	const shop = "todo.shopping_list"
+	e.svc.WithEntities([]string{list, shop}, []string{cal})
 	e.ha.noDesc = map[string]bool{shop: true}
 	tk := e.task(t, NewTask{Title: "Milk", Notes: "oat", HAList: shop})
 	assertCounts(t, e.run(t), map[string]int{"task.create_in_ha": 1})

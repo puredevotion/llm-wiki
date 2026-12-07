@@ -10,9 +10,14 @@ Tasks sync with Home Assistant todo lists and timeline events with calendars (AD
   `kb.manage_task`). A timeline event carries `metadata.ha_calendar` (for example
   `calendar.house_duties`). Flag when the owner says so, when HA-related, when clearly household,
   and always for anything about Lucy.
-- Lists named in `KBASE_HA_TODO_LISTS` / `KBASE_HA_CALENDARS` (defaults `todo.house_tasks`,
-  `calendar.house_duties`) also import new Home Assistant items into kbase (as flagged tasks, and
-  as `meeting` events).
+- Only the lists and calendars named in `KBASE_HA_TODO_LISTS` / `KBASE_HA_CALENDARS` (defaults
+  `todo.house_tasks`, `calendar.house_duties`) sync. A flag naming any other entity is ignored
+  (logged once), so nothing is written to a list or calendar the owner did not configure. These
+  entities also import new Home Assistant items into kbase (as flagged tasks, and as `meeting`
+  events).
+- `kb.manage_timeline` `record_event` refuses to overwrite an event that syncs with Home Assistant
+  (flagged, or imported with an `evt_ha_` id) and refuses new `evt_ha_` ids: changing or moving an
+  existing household calendar item is for the owner. New flagged events are still recorded.
 - Todo fields: title (summary), notes (description), done (completed). Notes only sync with lists
   whose `supported_features` include descriptions (`SET_DESCRIPTION_ON_ITEM`); the built-in
   Shopping List does not, and gets no description at all. Calendar: title, body (description),

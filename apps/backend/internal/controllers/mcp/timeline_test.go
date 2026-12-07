@@ -174,3 +174,41 @@ func TestEventInputValidation(t *testing.T) {
 		}
 	}
 }
+
+// An event that syncs with Home Assistant (flagged, or imported from it) cannot be overwritten
+// through the agent tool: that would change or move an item in the household calendar without
+// the owner. New events, also flagged ones, are still recorded.
+func TestRecordEventRefusesToOverwriteHASyncedEvent(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	events := &mockTimelineRepo{events: map[string]*domain.Event{
+		"evt_ha_0123456789abcdef": {ID: "evt_ha_0123456789abcdef", Kind: domain.EventMeeting, Title: "Dentist"},
+		"evt_flagged":             {ID: "evt_flagged", Kind: domain.EventMeeting, Title: "Bins", Metadata: map[string]any{"ha_calendar": "calendar.house_duties"}},
+		"evt_plain":               {ID: "evt_plain", Kind: domain.EventMeeting, Title: "Lunch"},
+	}}
+	handler := timelineToolHandler(logger, services.NewTimelineService(events, &mockGraphRepo{}, &mockOpRepo{}), "tok")
+	record := func(id string, meta map[string]any) error {
+		_, _, err := handler(context.Background(), nil, TimelineInput{Token: "tok", Action: "record_event",
+			Event: &EventInput{ID: id, Kind: "meeting", Title: "Cancelled", Metadata: meta}})
+		return err
+	}
+	for _, id := range []string{"evt_ha_0123456789abcdef", "evt_flagged"} {
+		if err := record(id, map[string]any{"ha_calendar": "calendar.house_duties"}); err == nil {
+			t.Errorf("%s: overwrite of a Home Assistant event was accepted", id)
+		}
+		if err := record(id, nil); err == nil {
+			t.Errorf("%s: unflagging overwrite was accepted", id)
+		}
+	}
+	if events.events["evt_flagged"].Title != "Bins" || events.events["evt_ha_0123456789abcdef"].Title != "Dentist" {
+		t.Fatal("synced events were changed")
+	}
+	if err := record("evt_plain", nil); err != nil {
+		t.Errorf("plain overwrite: %v", err)
+	}
+	if err := record("evt_new", map[string]any{"ha_calendar": "calendar.house_duties"}); err != nil {
+		t.Errorf("new flagged event: %v", err)
+	}
+	if err := record("", map[string]any{"ha_calendar": "calendar.house_duties"}); err != nil {
+		t.Errorf("new flagged event without id: %v", err)
+	}
+}

@@ -82,10 +82,12 @@ func newCalendarEvent(e *domain.Event) homeassistant.NewCalendarEvent {
 		Start: start, End: end, AllDay: metaBool(e, "all_day")}
 }
 
+const haEventIDPrefix = "evt_ha_"
+
 // haEventID is the kbase id of an event imported from Home Assistant: stable per calendar and uid.
 func haEventID(entity, uid string) string {
 	sum := sha256.Sum256([]byte(entity + "\x00" + uid))
-	return "evt_ha_" + hex.EncodeToString(sum[:])[:16]
+	return haEventIDPrefix + hex.EncodeToString(sum[:])[:16]
 }
 
 func (s *HASyncService) syncCalendar(ctx context.Context, c HAClient, rep *HASyncReport) {
@@ -107,19 +109,16 @@ func (s *HASyncService) syncCalendar(ctx context.Context, c HAClient, rep *HASyn
 		return
 	}
 	eventByID := make(map[string]*domain.Event, len(all))
-	entities := map[string]bool{}
-	for _, e := range s.calendars {
-		entities[e] = true
-	}
+	// Only configured calendars are ever written: a flag naming any other entity is ignored.
+	entities := s.allowedEntities(s.calendars)
 	for _, e := range all {
 		eventByID[e.ID] = e
-		if f := eventFlag(e); f != "" {
-			entities[f] = true
+		if f := eventFlag(e); f != "" && !entities[f] {
+			s.warnUnconfigured(ctx, f)
 		}
 	}
 	failed := map[string]bool{}
 	for _, sn := range snaps {
-		entities[sn.HAEntity] = true
 		if _, ok := eventByID[sn.KBID]; !ok {
 			// An old mapped event can fall out of the newest-N fetch; look it up by id.
 			e, err := s.events.GetEvent(ctx, sn.KBID)
@@ -469,4 +468,10 @@ func (s *HASyncService) createEventFromHA(ctx context.Context, entity string, lo
 	if err := s.repo.Save(ctx, sn); err != nil {
 		rep.fail("event %s: save mapping: %v", e.ID, err)
 	}
+}
+
+// SyncsWithHA reports whether an event is part of the Home Assistant calendar sync: flagged with
+// metadata.ha_calendar, or imported from Home Assistant (id prefix evt_ha_).
+func SyncsWithHA(e *domain.Event) bool {
+	return e != nil && (eventFlag(e) != "" || strings.HasPrefix(e.ID, haEventIDPrefix))
 }

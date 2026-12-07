@@ -20,7 +20,9 @@ import (
 // Two-way sync between kbase and Home Assistant (ADR 0004 connectors).
 //
 // Only flagged items sync: a task with ha_list (a todo entity) and a timeline event with
-// metadata.ha_calendar (a calendar entity). Changes are detected by content hash against a snapshot
+// metadata.ha_calendar (a calendar entity), and only for the entities configured with
+// WithEntities; a flag naming any other entity is ignored, so nothing is ever written to a list
+// or calendar the owner did not configure. Changes are detected by content hash against a snapshot
 // kept per item (Home Assistant has no modified time for todo items, so the time of a change there
 // is unknown). When both sides changed since the last sync kbase wins, for tasks and events alike,
 // and the Home Assistant version that lost is kept in the mapping note. A deletion on one side is
@@ -221,6 +223,7 @@ type HASyncService struct {
 	// Lists and calendars that are synced even when no kbase item is flagged for them yet, so new
 	// Home Assistant items come in. Items still only sync for these or for flagged kbase items.
 	todoLists, calendars []string
+	warned               map[string]bool // unconfigured entities already logged (guarded by mu)
 }
 
 // WithEntities sets the todo lists and calendars whose Home Assistant items are imported into
@@ -372,6 +375,31 @@ func (s *HASyncService) unlink(ctx context.Context, rep *HASyncReport, kind stri
 	return u
 }
 
+// allowedEntities is the set of configured entities, the only ones the sync reads or writes.
+func (s *HASyncService) allowedEntities(configured []string) map[string]bool {
+	out := make(map[string]bool, len(configured))
+	for _, e := range configured {
+		if e = strings.TrimSpace(e); e != "" {
+			out[e] = true
+		}
+	}
+	return out
+}
+
+// warnUnconfigured logs, once per entity and process, that items are flagged for an entity that
+// is not configured and therefore do not sync.
+func (s *HASyncService) warnUnconfigured(ctx context.Context, entity string) {
+	if s.warned == nil {
+		s.warned = map[string]bool{}
+	}
+	if s.warned[entity] {
+		return
+	}
+	s.warned[entity] = true
+	s.logger.WarnContext(ctx, "home assistant sync: items flagged for an entity that is not configured are not synced",
+		"entity", entity, "hint", "add it to KBASE_HA_TODO_LISTS or KBASE_HA_CALENDARS")
+}
+
 func (s *HASyncService) drop(ctx context.Context, rep *HASyncReport, kind string, sn *domain.HASyncItem) {
 	rep.inc(kind, ActDropMapping)
 	if err := s.repo.Delete(ctx, kind, sn.KBID); err != nil {
@@ -414,17 +442,12 @@ func (s *HASyncService) syncTasks(ctx context.Context, c HAClient, rep *HASyncRe
 		live = append(live, sn)
 	}
 	snaps = live
-	entities := map[string]bool{}
-	for _, e := range s.todoLists {
-		entities[e] = true
-	}
+	// Only configured lists are ever written: a flag naming any other entity is ignored.
+	entities := s.allowedEntities(s.todoLists)
 	for _, t := range tasks {
-		if t.HAList != "" {
-			entities[t.HAList] = true
+		if t.HAList != "" && !entities[t.HAList] {
+			s.warnUnconfigured(ctx, t.HAList)
 		}
-	}
-	for _, sn := range snaps {
-		entities[sn.HAEntity] = true
 	}
 	names := make([]string, 0, len(entities))
 	for e := range entities {
