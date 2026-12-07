@@ -175,6 +175,9 @@ func (s *ConnectorService) WithEnvHomeAssistant(url, token string) *ConnectorSer
 	return s
 }
 
+// endpointKeys are the config fields naming the host a connector's secrets are sent to.
+var endpointKeys = map[string]bool{"url": true, "bridge_url": true, "api_url": true}
+
 func findDef(kind string) *connectorDef {
 	for i := range connectorDefs {
 		if connectorDefs[i].kind == kind {
@@ -275,9 +278,11 @@ func (s *ConnectorService) Set(ctx context.Context, kind string, values map[stri
 		return nil, err
 	}
 	cfg, secrets := map[string]string{}, map[string]string{}
+	oldCfg := map[string]string{}
 	if row != nil {
 		pub, _ := publicConfig(row.Config)
 		cfg = pub
+		oldCfg, _ = publicConfig(row.Config)
 		if secrets, err = s.loadSecrets(row); err != nil {
 			return nil, err
 		}
@@ -297,6 +302,21 @@ func (s *ConnectorService) Set(ctx context.Context, kind string, values map[stri
 			secrets[k] = v
 		case !f.Secret:
 			cfg[k] = v
+		}
+	}
+	// A stored secret never follows a changed endpoint: it would be sent to the new host.
+	for k := range endpointKeys {
+		if old, ok := oldCfg[k]; !ok || old == cfg[k] {
+			continue
+		}
+		for _, f := range d.fields {
+			if !f.Secret || strings.TrimSpace(values[f.Key]) != "" {
+				continue
+			}
+			if f.Required && secrets[f.Key] != "" {
+				return nil, fmt.Errorf("%w: re-enter %s when changing %s", ErrInvalidConnectorConfig, f.Key, k)
+			}
+			delete(secrets, f.Key)
 		}
 	}
 	for _, f := range d.fields {

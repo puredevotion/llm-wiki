@@ -292,3 +292,37 @@ func TestCredentialsFailOnWrongKey(t *testing.T) {
 		t.Errorf("list must not need the key: %+v", v)
 	}
 }
+
+// A stored secret is never carried over to a new endpoint: changing the URL without re-entering
+// the token would send the old token to the new host.
+func TestSetRequiresSecretAgainWhenURLChanges(t *testing.T) {
+	s, _ := newConnSvc(t, true)
+	ctx := context.Background()
+	if _, err := s.Set(ctx, "whatsapp", map[string]string{"bridge_url": "http://wa-bridge:8787", "bridge_token": "T-0123456789abcdefghijkl"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Set(ctx, "whatsapp", map[string]string{"bridge_url": "http://127.0.0.1:9999"})
+	if !errors.Is(err, ErrInvalidConnectorConfig) || !strings.Contains(err.Error(), "re-enter bridge_token") {
+		t.Fatalf("want re-enter error, got %v", err)
+	}
+	if cfg, sec, _ := s.Credentials(ctx, "whatsapp"); cfg["bridge_url"] != "http://wa-bridge:8787" || sec["bridge_token"] != "T-0123456789abcdefghijkl" {
+		t.Fatalf("refused change must not be stored: %v", cfg)
+	}
+	// Same URL: the stored token is kept. New URL with a new token: fine.
+	if _, err := s.Set(ctx, "whatsapp", map[string]string{"bridge_url": "http://wa-bridge:8787"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Set(ctx, "whatsapp", map[string]string{"bridge_url": "http://wa2:8787", "bridge_token": "U-0123456789abcdefghijkl"}); err != nil {
+		t.Fatal(err)
+	}
+	// An optional secret (Signal api_token) is dropped, never sent to the new URL.
+	if _, err := s.Set(ctx, "signal", map[string]string{"api_url": "http://signal:8080", "number": "+31612345678", "api_token": "sig-token-123456"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Set(ctx, "signal", map[string]string{"api_url": "http://other:8080"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, sec, _ := s.Credentials(ctx, "signal"); sec["api_token"] != "" {
+		t.Fatalf("optional token carried to the new URL")
+	}
+}
