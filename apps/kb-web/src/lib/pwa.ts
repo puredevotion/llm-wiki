@@ -1,9 +1,10 @@
-// PWA plumbing: service-worker registration (the update waits for the person to accept it), cache
+// PWA plumbing: service-worker registration (updates apply by themselves, see swUpdate.ts), cache
 // clearing on sign-out, and the install prompt through the <pwa-install> web component
 // (@khmyznikov/pwa-install), which is downloaded only when someone taps Install.
 import type { PWAInstallElement } from "@khmyznikov/pwa-install";
 import { useEffect, useSyncExternalStore } from "react";
 import { CLEAR_API_CACHE, SKIP_WAITING } from "./swCache";
+import { wireAutoUpdate } from "./swUpdate";
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<unknown>;
@@ -56,8 +57,22 @@ export function startPwa(): void {
       updateSW = registerSW({
         immediate: true,
         onNeedRefresh() {
+          // Normally the worker has already skipped waiting; this covers a browser that parked it.
           updateReady = true;
           notify();
+          void updateSW?.(true);
+        },
+        onRegisteredSW(_url, registration) {
+          if (registration === undefined) return;
+          wireAutoUpdate({
+            registration,
+            serviceWorker: navigator.serviceWorker,
+            document,
+            reload: () => window.location.reload(),
+            now: () => Date.now(),
+            storage: window.sessionStorage,
+            setInterval: (fn, ms) => window.setInterval(fn, ms),
+          });
         },
       });
     });
