@@ -92,13 +92,11 @@ func (f *fakeCal) DeleteEvent(_ context.Context, _, id string) error {
 	return f.delErr
 }
 
-// agent creates an agent through an owner copy that also holds the workspace
-// capabilities (the real owner does not; see the delegation note in the docs).
+// agent creates an agent through the real owner, so a regression in what the
+// owner may delegate shows up here.
 func (e *wsEnv) agent(t *testing.T, name string, grants ...domain.Grant) *mcpsdk.ClientSession {
 	t.Helper()
-	owner := *e.human
-	owner.Grants = append(append([]domain.Grant{}, owner.Grants...), allow("gmail.*", "calendar.*")...)
-	_, tok, err := e.gate.Agents.Create(context.Background(), &owner, services.NewAgent{Name: name, Grants: grants})
+	_, tok, err := e.gate.Agents.Create(context.Background(), e.human, services.NewAgent{Name: name, Grants: grants})
 	if err != nil {
 		t.Fatal(err)
 	}

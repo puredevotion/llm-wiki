@@ -186,9 +186,10 @@ func TestAgentManagementREST(t *testing.T) {
 		`{"name":"admin","grants":[]}`: http.StatusBadRequest,
 		`{"name":"x","grants":[{"pattern":"BAD","tier":"allow"}]}`: http.StatusBadRequest,
 		`{"name":"x","kind":"robot"}`:                              http.StatusBadRequest,
-		// The owner holds kb.* and the admin namespace, not connectors or "*".
-		`{"name":"x","grants":[{"pattern":"*","tier":"allow"}]}`:            http.StatusForbidden,
-		`{"name":"x","grants":[{"pattern":"gmail.send","tier":"approve"}]}`: http.StatusForbidden,
+		// The owner holds kb.*, the existing connector namespaces and the admin
+		// namespace, not "*" or connectors that do not exist yet.
+		`{"name":"x","grants":[{"pattern":"*","tier":"allow"}]}`:                 http.StatusForbidden,
+		`{"name":"x","grants":[{"pattern":"ha.service_call","tier":"approve"}]}`: http.StatusForbidden,
 	} {
 		if r := e.do("POST", "/api/v1/agents", "owner", body); r.Code != want {
 			t.Errorf("create %s: %d want %d (%s)", body, r.Code, want, r.Body)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"llm-wiki/apps/backend/internal/domain"
@@ -34,13 +35,22 @@ func TestHumanBootstrap(t *testing.T) {
 			t.Errorf("human bootstrap must hold %s: %s", c, d.Reason)
 		}
 	}
-	// kb.* lets the owner delegate kb capabilities (a creator can only hand
-	// out what it holds) and use the REST read endpoints; nothing else.
+	// kb.* and the connector namespaces let the owner delegate them (a creator
+	// can only hand out what it holds) and use the REST read endpoints.
 	if d := policy.Evaluate(h, "kb.search:read", nil); d.Effect != policy.Allow {
 		t.Errorf("human bootstrap must hold kb.*: %s", d.Reason)
 	}
-	if d := policy.Evaluate(h, "gmail.send", nil); d.Effect != policy.Deny {
-		t.Errorf("human bootstrap must not hold connector capabilities: %s", d.Reason)
+	if d := policy.Evaluate(h, "ha.service_call", nil); d.Effect != policy.Deny {
+		t.Errorf("human bootstrap must not hold capabilities of connectors that do not exist: %s", d.Reason)
+	}
+	// The owner can delegate every mail, calendar and messaging capability, at allow or approve.
+	for _, c := range []string{"gmail.read", "gmail.draft", "gmail.send", "calendar.read", "calendar.write", "calendar.delete",
+		"signal.read", "signal.send", "whatsapp.read", "whatsapp.send", "gmail.*", "calendar.*"} {
+		for _, tier := range []domain.Tier{domain.TierAllow, domain.TierApprove} {
+			if _, _, err := svc.Create(ctx, h, NewAgent{Name: "d-" + strings.NewReplacer(".", "-", "*", "all").Replace(c) + "-" + string(tier), Grants: []domain.Grant{{Pattern: c, Tier: tier}}}); err != nil {
+				t.Errorf("owner must be able to delegate %s at %s: %v", c, tier, err)
+			}
+		}
 	}
 	list, _ := svc.List(ctx)
 	var seen bool

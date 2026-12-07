@@ -156,17 +156,20 @@ func (s *AgentService) bootstrapAgent() *domain.Agent {
 	}
 }
 
-// humanAgent holds the admin namespace (by exact name) plus kb.*: a creator
-// can only delegate what it holds, so without kb.* the owner could not
-// create any useful agent. Connector capabilities are not included.
+// humanAgent holds the admin namespace (by exact name) plus kb.* and the
+// connector namespaces (gmail.*, calendar.*, signal.*, whatsapp.*) at allow: a
+// creator can only delegate what it holds, so without them the owner could
+// not create any useful agent. Delegating these at allow does not skip the
+// human for world-changing actions: policy.Floor parks sends, calendar edits
+// and deletes for approval whatever the grant tier.
 func (s *AgentService) humanAgent() *domain.Agent {
-	grants := []domain.Grant{{Pattern: "kb.*", Tier: domain.TierAllow}, {Pattern: "signal.*", Tier: domain.TierAllow}}
+	grants := []domain.Grant{{Pattern: "kb.*", Tier: domain.TierAllow}}
+	for _, p := range []string{"gmail.*", "calendar.*", "signal.*", "whatsapp.*"} {
+		grants = append(grants, domain.Grant{Pattern: p, Tier: domain.TierAllow})
+	}
 	for _, c := range policy.AdminCapabilities() {
 		grants = append(grants, domain.Grant{Pattern: c, Tier: domain.TierAllow})
 	}
-	// The owner may delegate WhatsApp capabilities (whatsapp.read, whatsapp.send), normally
-	// send at the approve tier.
-	grants = append(grants, domain.Grant{Pattern: "whatsapp.*", Tier: domain.TierAllow})
 	return &domain.Agent{
 		ID: HumanBootstrapID, Name: HumanBootstrapID, Kind: domain.AgentHuman, TokenHash: s.humanHash, Status: domain.AgentActive,
 		Grants: grants,
