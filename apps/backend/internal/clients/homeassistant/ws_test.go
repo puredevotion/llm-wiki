@@ -31,6 +31,7 @@ type fakeWS struct {
 	closeAfter   string // "auth" or "command": close the socket instead of answering
 	noUpgrade    bool
 	badAccept    bool
+	maskGreeting bool // send the greeting as a masked frame (servers must not mask)
 }
 
 func (f *fakeWS) Commands() []map[string]any {
@@ -119,7 +120,12 @@ func (f *fakeWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
 	_ = rw.Flush()
-	serverWrite(conn, 1, true, []byte(`{"type":"auth_required","ha_version":"2026.11"}`))
+	if f.maskGreeting {
+		p := []byte(`{"type":"auth_required"}`)
+		_, _ = conn.Write(append([]byte{0x81, 0x80 | byte(len(p)), 0, 0, 0, 0}, p...)) // zero mask
+	} else {
+		serverWrite(conn, 1, true, []byte(`{"type":"auth_required","ha_version":"2026.11"}`))
+	}
 	op, p, err := serverRead(rw.Reader)
 	if err != nil || op != 1 {
 		return
@@ -221,6 +227,7 @@ func TestWSCommandErrors(t *testing.T) {
 		"bad accept":   {&fakeWS{token: "s3cr3t", badAccept: true}, nil, "websocket"},
 		"close auth":   {&fakeWS{token: "s3cr3t", closeAfter: "auth"}, nil, "websocket"},
 		"close cmd":    {&fakeWS{token: "s3cr3t", closeAfter: "command"}, nil, "websocket"},
+		"masked frame": {&fakeWS{token: "s3cr3t", maskGreeting: true}, nil, "masked"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -275,5 +282,22 @@ func TestWSCommandTimeoutAndDialFailure(t *testing.T) {
 	c2, _ := New("http://"+addr, "s3cr3t")
 	if err := c2.wsCommand(context.Background(), map[string]any{"type": "x"}); err == nil {
 		t.Error("expected a dial error")
+	}
+}
+
+// Behind a reverse proxy with a path prefix the websocket lives under the same prefix as REST.
+func TestWSCommandKeepsThePathPrefix(t *testing.T) {
+	f := &fakeWS{token: "s3cr3t"}
+	srv := httptest.NewServer(http.StripPrefix("/ha", f))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL+"/ha/", "s3cr3t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.wsCommand(context.Background(), map[string]any{"type": "calendar/event/delete"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Commands()) != 1 {
+		t.Fatal("command not received")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -143,7 +144,9 @@ func (c *Client) wsDial(ctx context.Context) (*wsConn, error) {
 	var nonce [16]byte
 	_, _ = rand.Read(nonce[:])
 	key := base64.StdEncoding.EncodeToString(nonce[:])
-	req := fmt.Sprintf("GET /api/websocket HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", u.Host, key)
+	// Keep any path prefix of the base URL (Home Assistant behind a reverse proxy), as REST does.
+	path := strings.TrimRight(u.EscapedPath(), "/") + "/api/websocket"
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", path, u.Host, key)
 	if _, err := io.WriteString(conn, req); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("%w: handshake: %v", errWS, err)
@@ -260,21 +263,13 @@ func (w *wsConn) readFrame() (fin bool, op byte, payload []byte, err error) {
 	if n > wsMaxPayload {
 		return false, 0, nil, fmt.Errorf("%w: frame too large", errWS)
 	}
-	var mask [4]byte
-	masked := h[1]&0x80 != 0
-	if masked {
-		if _, err = io.ReadFull(w.r, mask[:]); err != nil {
-			return false, 0, nil, fmt.Errorf("%w: read: %v", errWS, err)
-		}
+	// RFC 6455 section 5.1: a client must close the connection on a masked frame from the server.
+	if h[1]&0x80 != 0 {
+		return false, 0, nil, fmt.Errorf("%w: masked frame from server", errWS)
 	}
 	payload = make([]byte, n)
 	if _, err = io.ReadFull(w.r, payload); err != nil {
 		return false, 0, nil, fmt.Errorf("%w: read: %v", errWS, err)
-	}
-	if masked {
-		for i := range payload {
-			payload[i] ^= mask[i%4]
-		}
 	}
 	return fin, op, payload, nil
 }
