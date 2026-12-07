@@ -34,6 +34,8 @@ type options struct {
 
 	companies *services.CompanyService
 	feeds     *services.FeedImportService
+
+	workspace *Workspace
 }
 
 // WithGate turns on per-agent authentication, policy, approvals and audit.
@@ -115,6 +117,9 @@ func capabilityFor(tool string, args map[string]any) string {
 		return "kb.companies:write"
 	case "kb.manage_identity":
 		return "kb.identity:write"
+	case "kb.mail", "kb.calendar":
+		a, _ := args["action"].(string)
+		return policy.WorkspaceCapability(tool, a)
 	case "kb.activity":
 		return policy.CapActivityRead
 	case "kb.list_approvals":
@@ -154,7 +159,7 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 	var args map[string]any
 	_ = json.Unmarshal(p.Arguments, &args)
 	capability := capabilityFor(p.Name, args)
-	decision := g.Gateway.Authorize(agent, capability, args)
+	decision := policy.Floor(g.Gateway.Authorize(agent, capability, args), capability, args)
 	if decision.Effect == policy.Approve && isAdminCapability(capability) {
 		decision = policy.Decision{Effect: policy.Deny, Reason: fmt.Sprintf("capability %s cannot be queued for approval", capability)}
 	}

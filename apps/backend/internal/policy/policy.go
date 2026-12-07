@@ -36,6 +36,61 @@ const (
 	CapConnectorsManage = "admin.connectors:manage"
 )
 
+// Workspace connector capabilities (kb.mail, kb.calendar).
+const (
+	CapGmailRead       = "gmail.read"
+	CapGmailDraft      = "gmail.draft"
+	CapGmailSend       = "gmail.send"
+	CapCalendarRead    = "calendar.read"
+	CapCalendarWrite   = "calendar.write"
+	CapCalendarDelete  = "calendar.delete"
+	actionCalendarEdit = "update"
+)
+
+// WorkspaceCapability maps a kb.mail / kb.calendar action to its capability.
+// Unknown actions map to a name only a "*" grant can reach.
+func WorkspaceCapability(tool, action string) string {
+	switch tool + "/" + action {
+	case "kb.mail/search", "kb.mail/get":
+		return CapGmailRead
+	case "kb.mail/draft":
+		return CapGmailDraft
+	case "kb.mail/send":
+		return CapGmailSend
+	case "kb.calendar/list":
+		return CapCalendarRead
+	case "kb.calendar/create", "kb.calendar/update":
+		return CapCalendarWrite
+	case "kb.calendar/delete":
+		return CapCalendarDelete
+	}
+	return "unmapped." + tool + "." + action
+}
+
+// Floor lifts an allow decision to approve for the actions that act on the
+// real world (see approvalFloor). The gate applies it after Evaluate; Evaluate
+// itself stays grant-only so delegation checks are unaffected.
+func Floor(d Decision, capability string, args map[string]any) Decision {
+	if d.Effect == Allow && approvalFloor(capability, args) {
+		return Decision{Approve, fmt.Sprintf("capability %s requires approval (built-in floor)", capability)}
+	}
+	return d
+}
+
+// approvalFloor lists the actions on the real world that are never allowed
+// without a human, whatever the grant tier: sending mail, deleting events and
+// editing existing events. A grant tiered allow is lifted to approve.
+func approvalFloor(capability string, args map[string]any) bool {
+	switch capability {
+	case CapGmailSend, CapCalendarDelete:
+		return true
+	case CapCalendarWrite:
+		a, _ := args["action"].(string)
+		return a == actionCalendarEdit
+	}
+	return false
+}
+
 // AdminCapabilities lists every admin capability.
 func AdminCapabilities() []string {
 	return []string{CapApprovalsRead, CapApprovalsDecide, CapAuditRead, CapAgentsManage, CapActivityRead, CapConnectorsManage}

@@ -133,3 +133,17 @@ func TestEffectString(t *testing.T) {
 		t.Error("effect strings")
 	}
 }
+
+func TestWorkspaceCapabilityAndFloor(t *testing.T) {
+	if WorkspaceCapability("kb.mail", "send") != CapGmailSend || WorkspaceCapability("kb.calendar", "delete") != CapCalendarDelete ||
+		WorkspaceCapability("kb.mail", "x") != "unmapped.kb.mail.x" {
+		t.Fatal("capability mapping")
+	}
+	allow := Decision{Effect: Allow}
+	if Floor(allow, CapGmailSend, nil).Effect != Approve || Floor(allow, CapCalendarWrite, map[string]any{"action": "update"}).Effect != Approve {
+		t.Fatal("floor must lift send and update to approve")
+	}
+	if Floor(allow, CapCalendarWrite, map[string]any{"action": "create"}).Effect != Allow || Floor(Decision{Effect: Deny}, CapGmailSend, nil).Effect != Deny {
+		t.Fatal("floor must not touch create or deny")
+	}
+}
