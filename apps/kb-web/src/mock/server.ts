@@ -247,6 +247,7 @@ export function createMockBackend(
       ha_entity: "todo.house_tasks",
       ha_uid: "u1",
       state: "ha_deleted",
+      title: "Milk",
       note: "removed in Home Assistant; the kbase item was kept",
       last_synced_at: "2026-12-01T09:00:00Z",
     },

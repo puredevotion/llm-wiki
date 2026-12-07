@@ -165,20 +165,53 @@ describe("Signal linking", () => {
 });
 
 describe("Home Assistant marked items", () => {
-  it("lists items deleted on one side and resolves them", async () => {
-    renderApp({ hash: "#/profile" });
-    const list = await within(
-      await screen.findByRole("region", { name: "Home Assistant" }),
-    ).findByRole("list", { name: "Sync items waiting for you" });
-    const items = within(list).getAllByRole("listitem");
+  async function markedList(): Promise<HTMLElement> {
+    return within(await screen.findByRole("region", { name: "Home Assistant" })).findByRole(
+      "list",
+      { name: "Sync items waiting for you" },
+    );
+  }
+
+  it("lists items deleted on one side with their title and recreates them", async () => {
+    const view = renderApp({ hash: "#/profile" });
+    const bodies: unknown[] = [];
+    const original = view.backend.handle;
+    view.backend.handle = (req) => {
+      if (req.path.endsWith("/sync/resolve")) bodies.push(req.body);
+      return original(req);
+    };
+    const items = within(await markedList()).getAllByRole("listitem");
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent(/Deleted in Home Assistant/);
+    expect(items[0]).toHaveTextContent(/Milk/);
     expect(items[0]).toHaveTextContent(/todo.house_tasks/);
-    await user().click(within(items[0]!).getByRole("button", { name: "Resolve" }));
+    await user().click(
+      within(items[0]!).getByRole("button", { name: "Recreate in Home Assistant" }),
+    );
     await waitFor(() =>
       expect(
         within(card("Home Assistant")).queryByRole("list", { name: "Sync items waiting for you" }),
       ).toBeNull(),
     );
+    expect(bodies).toEqual([{ kind: "task", kb_id: "task-1", resolve: "recreate" }]);
+  });
+
+  it("marks a task cleared in Home Assistant as done, or keeps it only in kbase", async () => {
+    for (const [button, resolve] of [
+      ["Mark done", "complete"],
+      ["Keep only in kbase", "unlink"],
+    ] as const) {
+      const view = renderApp({ hash: "#/profile" });
+      const bodies: unknown[] = [];
+      const original = view.backend.handle;
+      view.backend.handle = (req) => {
+        if (req.path.endsWith("/sync/resolve")) bodies.push(req.body);
+        return original(req);
+      };
+      const item = within(await markedList()).getAllByRole("listitem")[0]!;
+      await user().click(within(item).getByRole("button", { name: button }));
+      await waitFor(() => expect(bodies).toEqual([{ kind: "task", kb_id: "task-1", resolve }]));
+      view.unmount();
+    }
   });
 });

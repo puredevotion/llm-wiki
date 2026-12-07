@@ -104,6 +104,9 @@ function query(params: Record<string, string | number | undefined>): string {
   return s === "" ? "" : `?${s}`;
 }
 
+/** How a marked Home Assistant sync item is settled. */
+export type HASyncResolve = "recreate" | "unlink" | "complete";
+
 export function createApi(options: ApiOptions) {
   async function request<T>(
     method: string,
@@ -237,10 +240,19 @@ export function createApi(options: ApiOptions) {
           z.object({ marked: z.array(haSyncMarkSchema).nullish() }),
         )
       ).marked ?? [],
-    resolveHASync: (kind: HASyncMark["kind"], kbId: string): Promise<void> =>
+    /**
+     * Settles a marked sync item: recreate it on the side it was deleted from, keep it only in
+     * kbase (unlink), or, for a task removed in Home Assistant, mark it done (complete).
+     */
+    resolveHASync: (
+      kind: HASyncMark["kind"],
+      kbId: string,
+      resolve: HASyncResolve = "recreate",
+    ): Promise<void> =>
       request("POST", "/connectors/homeassistant/sync/resolve", z.undefined(), {
         kind,
         kb_id: kbId,
+        resolve,
       }),
     /**
      * Whether the token belongs to a human principal. There is no whoami route in the contract, so

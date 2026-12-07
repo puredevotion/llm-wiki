@@ -533,7 +533,7 @@ func TestDeletedInHAIsMarkedNotPropagated(t *testing.T) {
 		t.Fatalf("Marked: %+v %v", marked, err)
 	}
 	// Resolve forgets the mark; the next run recreates it in HA.
-	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, tk.ID); err != nil {
+	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, tk.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	assertCounts(t, e.run(t), map[string]int{"task.create_in_ha": 1})
@@ -567,10 +567,10 @@ func TestResolveErrors(t *testing.T) {
 	e := newSyncEnv(t)
 	tk := e.task(t, NewTask{Title: "Bins", HAList: list})
 	e.run(t)
-	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, tk.ID); !errors.Is(err, domain.ErrInvalidInput) {
+	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, tk.ID, ""); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Errorf("a synced item cannot be resolved: %v", err)
 	}
-	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, "nope"); !errors.Is(err, domain.ErrNotFound) {
+	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, "nope", ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("unknown item: %v", err)
 	}
 }
@@ -732,7 +732,7 @@ func TestStoreFailuresDoNotPanic(t *testing.T) {
 	if _, err := e.svc.Marked(context.Background()); err == nil {
 		t.Error("Marked must surface store errors")
 	}
-	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, "x"); err == nil {
+	if err := e.svc.Resolve(context.Background(), domain.HASyncTask, "x", ""); err == nil {
 		t.Error("Resolve must surface store errors")
 	}
 }

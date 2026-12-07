@@ -207,6 +207,7 @@ export const haSyncMarkSchema = z.preprocess(
     ha_uid: z.string(),
     state: z.string(),
     note: z.string().default(""),
+    title: z.string().default(""),
     last_synced_at: time,
   }),
 );

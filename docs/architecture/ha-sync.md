@@ -37,9 +37,15 @@ Tasks sync with Home Assistant todo lists and timeline events with calendars (AD
 - A deletion on one side is never propagated. The row is marked `kb_deleted` or `ha_deleted`,
   logged, and listed by `HASyncService.Marked` (human only: `GET
   /api/v1/connectors/homeassistant/sync`, resolved with `POST
-  /api/v1/connectors/homeassistant/sync/resolve` `{"kind","kb_id"}`). The sync client interface has no delete method.
-  `Resolve` forgets a mark (a kbase item deleted in HA is then recreated there). When both sides
-  are gone the mapping is dropped.
+  /api/v1/connectors/homeassistant/sync/resolve` `{"kind","kb_id","resolve"}`). The sync client interface has no delete method.
+  `resolve` is `recreate` (default: forget the mark, so a kbase item deleted in HA is recreated
+  there and an HA item deleted in kbase is imported again), `unlink` (stop syncing: the kbase item
+  is unflagged, the HA item is left alone and never imported) or `complete` (a task removed in HA,
+  for example ticked off and cleared between two runs: unflag it and mark it done). The list shows
+  the kbase title. When both sides are gone the mapping is dropped.
+- A done task whose HA item is gone (ticked off, synced, then cleared) is finished, not deleted:
+  it is unflagged and its mapping dropped, so it is neither marked nor recreated. This also
+  settles a marked task once the owner completes it in kbase.
 - A list or calendar that cannot be read changes nothing for that run.
 - Unflagging or moving an item to another list drops its mapping, leaves Home Assistant alone and
   records the item in `ha_sync_unlinked`, so it is never imported back as a duplicate. Flagging the

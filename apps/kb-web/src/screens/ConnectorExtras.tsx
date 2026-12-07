@@ -3,6 +3,7 @@
 // request, never cached, and dropped as soon as the panel closes.
 import { useEffect, useState } from "react";
 import { useApp } from "../lib/app";
+import type { HASyncResolve } from "../lib/api";
 import type { Connector, HASyncMark, WhatsAppPairing } from "../lib/schemas";
 import { useQuery } from "../lib/useQuery";
 import { ErrorNote, Muted, Text, XStack, YStack, formatWhen } from "../ui/kit";
@@ -152,10 +153,10 @@ function HASyncMarksPanel(): React.JSX.Element | null {
   const [error, setError] = useState<string | undefined>(undefined);
   const list = marks.data ?? [];
 
-  async function resolve(m: HASyncMark): Promise<void> {
+  async function resolve(m: HASyncMark, how: HASyncResolve): Promise<void> {
     setError(undefined);
     try {
-      await api.resolveHASync(m.kind, m.kb_id);
+      await api.resolveHASync(m.kind, m.kb_id, how);
       marks.reload();
     } catch (e) {
       setError(messageOf(e));
@@ -170,8 +171,9 @@ function HASyncMarksPanel(): React.JSX.Element | null {
         Sync items waiting for you
       </Text>
       <Muted>
-        A deletion on one side is never copied to the other. Resolve an item to let the next sync
-        create it again, or to forget it once both sides are gone.
+        A deletion on one side is never copied to the other. Recreate an item on the side it was
+        deleted from, keep it only on the other side (it then stops syncing), or mark a task that
+        was ticked off and cleared in Home Assistant as done.
       </Muted>
       <ul aria-label="Sync items waiting for you" className="kb-list">
         {list.map((m) => (
@@ -179,15 +181,34 @@ function HASyncMarksPanel(): React.JSX.Element | null {
             <XStack gap="3" justifyContent="space-between" alignItems="center" flexWrap="wrap">
               <YStack gap="1">
                 <Text color="text">
-                  {MARK_LABEL[m.state] ?? m.state}: {m.kind} {m.kb_id} ({m.ha_entity})
+                  {MARK_LABEL[m.state] ?? m.state}: {m.kind} {m.title ? `"${m.title}"` : m.kb_id} (
+                  {m.ha_entity})
                 </Text>
                 <Muted>
                   {m.note ? `${m.note}. ` : ""}Since {formatWhen(m.last_synced_at)}
                 </Muted>
               </YStack>
-              <button type="button" className="kb-btn" onClick={() => void resolve(m)}>
-                Resolve
-              </button>
+              <XStack gap="2" flexWrap="wrap">
+                {m.kind === "task" && m.state === "ha_deleted" ? (
+                  <button
+                    type="button"
+                    className="kb-btn"
+                    onClick={() => void resolve(m, "complete")}
+                  >
+                    Mark done
+                  </button>
+                ) : null}
+                <button type="button" className="kb-btn" onClick={() => void resolve(m, "unlink")}>
+                  {m.state === "ha_deleted" ? "Keep only in kbase" : "Keep only in Home Assistant"}
+                </button>
+                <button
+                  type="button"
+                  className="kb-btn"
+                  onClick={() => void resolve(m, "recreate")}
+                >
+                  {m.state === "ha_deleted" ? "Recreate in Home Assistant" : "Recreate in kbase"}
+                </button>
+              </XStack>
             </XStack>
           </li>
         ))}

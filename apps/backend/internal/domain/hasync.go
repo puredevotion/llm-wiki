@@ -30,6 +30,8 @@ type HASyncItem struct {
 	State        string
 	Note         string
 	LastSyncedAt time.Time
+	// Title of the kbase item, filled only by HASyncService.Marked for display; not stored.
+	Title string
 }
 
 // HASyncUnlinked remembers a Home Assistant item whose kbase item stopped syncing with it (it was

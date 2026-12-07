@@ -26,7 +26,10 @@ import (
 // kept per item (Home Assistant has no modified time for todo items, so the time of a change there
 // is unknown). When both sides changed since the last sync kbase wins, for tasks and events alike,
 // and the Home Assistant version that lost is kept in the mapping note. A deletion on one side is
-// marked and surfaced, never propagated (the client interface below has no delete on purpose).
+// marked and surfaced, never propagated (the client interface below has no delete on purpose),
+// except that a done task whose Home Assistant item is gone (ticked off and cleared) is finished:
+// unflagged, with its mapping dropped. A mark is resolved by recreating, unlinking or (tasks
+// removed in Home Assistant) completing.
 // Unflagging an item, or moving it to another list or calendar, leaves its Home Assistant item
 // alone and remembers it as unlinked, so it is never imported back as a duplicate. Adopting an
 // existing item (same title) only fills fields that are empty on one side. Completed status syncs
@@ -306,6 +309,7 @@ func (s *HASyncService) tick(ctx context.Context) {
 
 // Marked returns the items that were deleted on one side and are waiting for the owner: state
 // kb_deleted (removed in kbase, still in Home Assistant) or ha_deleted (the other way round).
+// Title is filled from the kbase item when it still exists.
 func (s *HASyncService) Marked(ctx context.Context) ([]*domain.HASyncItem, error) {
 	var out []*domain.HASyncItem
 	for _, kind := range []string{domain.HASyncTask, domain.HASyncEvent} {
@@ -315,6 +319,7 @@ func (s *HASyncService) Marked(ctx context.Context) ([]*domain.HASyncItem, error
 		}
 		for _, r := range rows {
 			if r.State != domain.HASyncSynced {
+				r.Title = s.kbTitle(ctx, kind, r.KBID)
 				out = append(out, r)
 			}
 		}
@@ -322,23 +327,135 @@ func (s *HASyncService) Marked(ctx context.Context) ([]*domain.HASyncItem, error
 	return out, nil
 }
 
-// Resolve forgets the mapping of a marked item so the next run links or recreates it: a kbase
-// item deleted in Home Assistant is created there again, an item deleted in kbase and later
-// removed from Home Assistant by hand disappears with its mapping.
-func (s *HASyncService) Resolve(ctx context.Context, kind, kbID string) error {
+// kbTitle is the title of a kbase item, or "" when it is gone or cannot be read.
+func (s *HASyncService) kbTitle(ctx context.Context, kind, id string) string {
+	switch kind {
+	case domain.HASyncTask:
+		if t, err := s.tasks.FindByID(ctx, id); err == nil && t != nil {
+			return t.Title
+		}
+	case domain.HASyncEvent:
+		if s.events != nil {
+			if e, err := s.events.GetEvent(ctx, id); err == nil && e != nil {
+				return e.Title
+			}
+		}
+	}
+	return ""
+}
+
+// How a marked item is resolved.
+const (
+	// ResolveRecreate forgets the mark so the next run links or recreates the item: a kbase item
+	// deleted in Home Assistant is created there again, an item deleted in kbase and later removed
+	// from Home Assistant by hand disappears with its mapping. It is the default.
+	ResolveRecreate = "recreate"
+	// ResolveUnlink keeps the two sides apart: the kbase item (if any) is unflagged and the Home
+	// Assistant item (if any) is left alone and never imported again.
+	ResolveUnlink = "unlink"
+	// ResolveComplete is for a task removed in Home Assistant (for example ticked off and cleared
+	// between two runs): the task is unflagged and marked done.
+	ResolveComplete = "complete"
+)
+
+// Resolve settles a marked item as how says (ResolveRecreate when empty).
+func (s *HASyncService) Resolve(ctx context.Context, kind, kbID, how string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if how == "" {
+		how = ResolveRecreate
+	}
+	if how != ResolveRecreate && how != ResolveUnlink && how != ResolveComplete {
+		return invalid("resolve must be recreate, unlink or complete")
+	}
 	rows, err := s.repo.List(ctx, kind)
 	if err != nil {
 		return err
 	}
+	var sn *domain.HASyncItem
 	for _, r := range rows {
 		if r.KBID == kbID {
-			if r.State == domain.HASyncSynced {
-				return invalid("item %s is not marked as deleted", kbID)
-			}
-			return s.repo.Delete(ctx, kind, kbID)
+			sn = r
+			break
 		}
 	}
-	return fmt.Errorf("%w: sync item %q", domain.ErrNotFound, kbID)
+	if sn == nil {
+		return fmt.Errorf("%w: sync item %q", domain.ErrNotFound, kbID)
+	}
+	if sn.State == domain.HASyncSynced {
+		return invalid("item %s is not marked as deleted", kbID)
+	}
+	switch how {
+	case ResolveUnlink:
+		if err := s.unflag(ctx, sn, false); err != nil {
+			return err
+		}
+		if err := s.repo.SaveUnlinked(ctx, &domain.HASyncUnlinked{Kind: kind, HAEntity: sn.HAEntity, HAUID: sn.HAUID, KBID: sn.KBID, UnlinkedAt: s.now().UTC()}); err != nil {
+			return err
+		}
+	case ResolveComplete:
+		if kind != domain.HASyncTask || sn.State != domain.HASyncHADeleted {
+			return invalid("only a task removed in Home Assistant can be resolved as complete")
+		}
+		if err := s.unflag(ctx, sn, true); err != nil {
+			return err
+		}
+	}
+	return s.repo.Delete(ctx, kind, kbID)
+}
+
+// unflag stops a kbase item from syncing with the entity of its mapping (and completes a task
+// when done is set). An item kbase no longer has is skipped, except when it must be completed.
+func (s *HASyncService) unflag(ctx context.Context, sn *domain.HASyncItem, done bool) error {
+	if sn.Kind == domain.HASyncEvent {
+		if s.events == nil {
+			return errors.New("calendar sync is not enabled")
+		}
+		e, err := s.events.GetEvent(ctx, sn.KBID)
+		if err != nil || e == nil || eventFlag(e) != sn.HAEntity {
+			return err
+		}
+		upd := *e
+		upd.Metadata = cloneMeta(e.Metadata)
+		delete(upd.Metadata, "ha_calendar")
+		return s.events.RecordEvent(ctx, &upd)
+	}
+	t, err := s.tasks.FindByID(ctx, sn.KBID)
+	if err != nil {
+		return err
+	}
+	if t == nil || sn.State == domain.HASyncKBDeleted {
+		if done {
+			return invalid("task %s is no longer in kbase", sn.KBID)
+		}
+		return nil
+	}
+	patch := TaskPatch{}
+	if t.HAList == sn.HAEntity {
+		empty := ""
+		patch.HAList = &empty
+	}
+	if done && t.Status != domain.TaskDone {
+		st := domain.TaskDone
+		patch.Status = &st
+	}
+	if patch.HAList == nil && patch.Status == nil {
+		return nil
+	}
+	_, err = s.taskSvc.Update(ctx, t.ID, patch)
+	return err
+}
+
+// finishTask stops syncing a done task whose Home Assistant item is gone (ticked off and then
+// cleared there): that is a finished item, not a deletion. The task is unflagged so it is not
+// created in Home Assistant again, and the mapping is dropped.
+func (s *HASyncService) finishTask(ctx context.Context, rep *HASyncReport, t *domain.Task, sn *domain.HASyncItem) {
+	empty := ""
+	if _, err := s.taskSvc.Update(ctx, t.ID, TaskPatch{HAList: &empty}); err != nil {
+		rep.fail("task %s: finish: %v", t.ID, err)
+		return
+	}
+	s.drop(ctx, rep, domain.HASyncTask, sn)
 }
 
 func (s *HASyncService) mark(ctx context.Context, rep *HASyncReport, kind string, sn *domain.HASyncItem, a SyncAction) {
@@ -521,6 +638,10 @@ func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity str
 			continue // unflagged or moved, but the unlink could not be stored: wait for a later run
 		}
 		it, haOK := haByUID[sn.HAUID]
+		if t != nil && !haOK && t.Status == domain.TaskDone && sn.State != domain.HASyncKBDeleted {
+			s.finishTask(ctx, rep, t, sn) // done here, cleared there: finished, not deleted
+			continue
+		}
 		act := Reconcile(taskSide(t, desc), todoSide(it, haOK, desc), sn)
 		note := ""
 		if isConflict(taskSide(t, desc), todoSide(it, haOK, desc), sn) {
