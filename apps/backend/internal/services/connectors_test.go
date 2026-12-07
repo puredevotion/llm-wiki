@@ -54,6 +54,13 @@ func (m *memConnectors) Delete(_ context.Context, k string) error {
 	return nil
 }
 
+// withReadOnlyKind adds a kind that cannot be changed, to test that path now that every real kind is updatable.
+func withReadOnlyKind(t *testing.T) {
+	t.Helper()
+	connectorDefs = append(connectorDefs, connectorDef{kind: "ro", label: "RO"})
+	t.Cleanup(func() { connectorDefs = connectorDefs[:len(connectorDefs)-1] })
+}
+
 func newConnSvc(t *testing.T, withKey bool) (*ConnectorService, *memConnectors) {
 	t.Helper()
 	repo := &memConnectors{rows: map[string]*domain.Connector{}}
@@ -94,7 +101,7 @@ func TestListCatalogueDefaults(t *testing.T) {
 	if v := view(t, s, "gmail"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 2 {
 		t.Errorf("gmail = %+v", v)
 	}
-	if v := view(t, s, "signal"); v.Status != "unavailable" || v.Updatable {
+	if v := view(t, s, "signal"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 3 {
 		t.Errorf("signal = %+v", v)
 	}
 	if v := view(t, s, "whatsapp"); v.Status != "not_configured" || !v.Updatable || len(v.Fields) != 2 {
@@ -160,12 +167,13 @@ func TestSetStoresSecretsSealedAndNeverReturnsThem(t *testing.T) {
 }
 
 func TestSetValidation(t *testing.T) {
+	withReadOnlyKind(t)
 	s, _ := newConnSvc(t, true)
 	ctx := context.Background()
 	if _, err := s.Set(ctx, "nope", nil); !errors.Is(err, ErrUnknownConnector) {
 		t.Errorf("unknown kind: %v", err)
 	}
-	if _, err := s.Set(ctx, "signal", map[string]string{"x": "y"}); !errors.Is(err, ErrConnectorReadOnly) {
+	if _, err := s.Set(ctx, "ro", map[string]string{"x": "y"}); !errors.Is(err, ErrConnectorReadOnly) {
 		t.Errorf("read-only: %v", err)
 	}
 	if _, err := s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl"}); !errors.Is(err, ErrInvalidConnectorConfig) {
@@ -187,6 +195,7 @@ func TestSetValidation(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
+	withReadOnlyKind(t)
 	s, _ := newConnSvc(t, true)
 	ctx := context.Background()
 	s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "p"})
@@ -199,12 +208,13 @@ func TestDelete(t *testing.T) {
 	if err := s.Delete(ctx, "nope"); !errors.Is(err, ErrUnknownConnector) {
 		t.Errorf("unknown: %v", err)
 	}
-	if err := s.Delete(ctx, "signal"); !errors.Is(err, ErrConnectorReadOnly) {
+	if err := s.Delete(ctx, "ro"); !errors.Is(err, ErrConnectorReadOnly) {
 		t.Errorf("read-only: %v", err)
 	}
 }
 
 func TestTestRecordsStatusAndScrubsSecrets(t *testing.T) {
+	withReadOnlyKind(t)
 	s, _ := newConnSvc(t, true)
 	ctx := context.Background()
 	s.Set(ctx, "gmail", map[string]string{"user": "a@b.nl", "app_password": "sekret-value"})
@@ -235,7 +245,7 @@ func TestTestRecordsStatusAndScrubsSecrets(t *testing.T) {
 	if _, _, err := s.Test(ctx, "gcalendar"); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("not configured: %v", err)
 	}
-	if _, _, err := s.Test(ctx, "signal"); !errors.Is(err, ErrConnectorReadOnly) {
+	if _, _, err := s.Test(ctx, "ro"); !errors.Is(err, ErrConnectorReadOnly) {
 		t.Errorf("read-only: %v", err)
 	}
 	if _, _, err := s.Test(ctx, "nope"); !errors.Is(err, ErrUnknownConnector) {

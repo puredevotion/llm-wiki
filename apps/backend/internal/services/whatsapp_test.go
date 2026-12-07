@@ -37,21 +37,21 @@ func (f *fakeBridge) Send(_ context.Context, to, text string) error {
 	return nil
 }
 
-type fakeCreds struct {
+type waFakeCreds struct {
 	cfg, sec map[string]string
 	err      error
 	kind     string
 }
 
-func (f *fakeCreds) Credentials(_ context.Context, kind string) (map[string]string, map[string]string, error) {
+func (f *waFakeCreds) Credentials(_ context.Context, kind string) (map[string]string, map[string]string, error) {
 	f.kind = kind
 	return f.cfg, f.sec, f.err
 }
 
-func newWA(t *testing.T) (*WhatsAppService, *fakeBridge, *fakeCreds, *time.Time) {
+func newWA(t *testing.T) (*WhatsAppService, *fakeBridge, *waFakeCreds, *time.Time) {
 	t.Helper()
 	b := &fakeBridge{status: &whatsapp.Status{State: "connected", Number: "316"}}
-	c := &fakeCreds{cfg: map[string]string{"bridge_url": "http://wa:8787"}, sec: map[string]string{"bridge_token": "tok-0123456789"}}
+	c := &waFakeCreds{cfg: map[string]string{"bridge_url": "http://wa:8787"}, sec: map[string]string{"bridge_token": "tok-0123456789"}}
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	s := NewWhatsAppService(c).WithSendLimit(2, time.Minute)
 	s.now = func() time.Time { return now }
@@ -165,7 +165,7 @@ func TestWhatsAppClientBuildError(t *testing.T) {
 }
 
 func TestNewWhatsAppServiceDefaultClient(t *testing.T) {
-	c := &fakeCreds{cfg: map[string]string{"bridge_url": "http://wa:8787"}, sec: map[string]string{"bridge_token": "t"}}
+	c := &waFakeCreds{cfg: map[string]string{"bridge_url": "http://wa:8787"}, sec: map[string]string{"bridge_token": "t"}}
 	s := NewWhatsAppService(c)
 	br, err := s.newClient("http://wa:8787", "t")
 	if err != nil || br == nil {

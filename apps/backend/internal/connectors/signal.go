@@ -1,0 +1,110 @@
+package connectors
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"llm-wiki/apps/backend/internal/clients/signal"
+)
+
+// SignalSendsPerHour caps outbound Signal messages (the bridge is an unofficial client; bursts
+// get accounts rate-limited or blocked).
+const SignalSendsPerHour = 10
+
+// SignalDeviceName is the name the bridge shows in Signal's linked devices.
+const SignalDeviceName = "kbase-bridge"
+
+// ErrSignalRateLimited means the hourly send budget is used up.
+var ErrSignalRateLimited = errors.New("signal: send rate limit reached, try again later")
+
+// CredentialsFunc returns the stored settings of a connector kind (ConnectorService.Credentials).
+type CredentialsFunc func(ctx context.Context, kind string) (config, secrets map[string]string, err error)
+
+// Signal is the live check for the signal connector: the bridge answers /v1/about.
+func Signal(ctx context.Context, cfg, secrets map[string]string) error {
+	c, err := signal.New(cfg["api_url"], cfg["number"], secrets["api_token"])
+	if err != nil {
+		return err
+	}
+	_, err = c.Status(ctx)
+	return err
+}
+
+// SignalBridge builds a client from the stored settings on every call (so a changed config
+// applies at once) and rate-limits sends.
+type SignalBridge struct {
+	creds CredentialsFunc
+	now   func() time.Time
+
+	mu    sync.Mutex
+	sends []time.Time
+}
+
+// NewSignalBridge returns a bridge reading its settings through creds.
+func NewSignalBridge(creds CredentialsFunc) *SignalBridge {
+	return &SignalBridge{creds: creds, now: time.Now}
+}
+
+func (b *SignalBridge) client(ctx context.Context) (*signal.Client, error) {
+	cfg, sec, err := b.creds(ctx, "signal")
+	if err != nil {
+		return nil, err
+	}
+	return signal.New(cfg["api_url"], cfg["number"], sec["api_token"])
+}
+
+// Status checks the bridge.
+func (b *SignalBridge) Status(ctx context.Context) (*signal.Status, error) {
+	c, err := b.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.Status(ctx)
+}
+
+// Receive fetches new messages (consuming them at the bridge).
+func (b *SignalBridge) Receive(ctx context.Context, limit, waitSeconds int) ([]signal.Message, error) {
+	c, err := b.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.Receive(ctx, limit, waitSeconds)
+}
+
+// LinkQR returns the device-link QR PNG.
+func (b *SignalBridge) LinkQR(ctx context.Context) ([]byte, error) {
+	c, err := b.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.LinkQR(ctx, SignalDeviceName)
+}
+
+// Send sends a message within the hourly budget. Invalid input is rejected before the budget is spent.
+func (b *SignalBridge) Send(ctx context.Context, recipients []string, text string) error {
+	c, err := b.client(ctx)
+	if err != nil {
+		return err
+	}
+	if err := c.Validate(recipients, text); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	now := b.now()
+	kept := b.sends[:0]
+	for _, t := range b.sends {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	b.sends = kept
+	if len(b.sends) >= SignalSendsPerHour {
+		b.mu.Unlock()
+		return ErrSignalRateLimited
+	}
+	b.sends = append(b.sends, now)
+	b.mu.Unlock()
+	return c.Send(ctx, recipients, text)
+}

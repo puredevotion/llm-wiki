@@ -34,6 +34,7 @@ func mcpServerFactory(cfg config.Config, logger *slog.Logger, ingestion *service
 		registerFeedTools(server, o, cfg.AgentToken)
 		registerWorkspaceTools(server, o, cfg.AgentToken)
 		registerWhatsAppTool(server, o)
+		registerSignalTool(server, o, cfg.AgentToken)
 		installGate(server, logger, o)
 		return server
 	}

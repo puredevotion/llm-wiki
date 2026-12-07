@@ -1,0 +1,10 @@
+# Holds the linked-device keys. Losing it means re-linking; leaking it means account access: treat as a secret.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: signal-bridge-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

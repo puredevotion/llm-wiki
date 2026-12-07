@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -57,6 +58,8 @@ type connectorDef struct {
 	fields                   []ConnectorField
 	validate                 func(config, secrets map[string]string) error
 }
+
+var e164Re = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
 
 // secretKeysMarker lists the stored secret keys inside Config, so listing never needs the key.
 const secretKeysMarker = "_secret_keys"
@@ -118,7 +121,25 @@ var connectorDefs = []connectorDef{
 			return nil
 		},
 	},
-	{kind: "signal", label: "Signal", description: "Needs a signal-cli bridge, which is not installed yet. Linking (QR) will appear here."},
+	{
+		kind: "signal", label: "Signal", updatable: true,
+		description: "Read and send Signal messages through the signal-cli-rest-api bridge, linked as a secondary device (QR). Unofficial: Signal may rate-limit or block it.",
+		fields: []ConnectorField{
+			{Key: "api_url", Label: "Bridge URL", Type: "text", Required: true, Help: "For example http://signal-bridge:8080"},
+			{Key: "number", Label: "Signal number", Type: "text", Required: true, Help: "E.164, for example +31612345678"},
+			{Key: "api_token", Label: "Bridge token (optional)", Type: "password", Secret: true, Help: "Only when the bridge sits behind an auth proxy"},
+		},
+		validate: func(cfg, _ map[string]string) error {
+			p, err := url.Parse(cfg["api_url"])
+			if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
+				return errors.New("api_url must be an http(s) URL")
+			}
+			if !e164Re.MatchString(cfg["number"]) {
+				return errors.New("number must be in E.164 format, for example +31612345678")
+			}
+			return nil
+		},
+	},
 }
 
 // ConnectorService manages connected accounts. Secrets are sealed with the box.

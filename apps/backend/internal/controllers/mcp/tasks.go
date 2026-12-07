@@ -32,6 +32,9 @@ func ungatedTaskOptions(o options) []Option {
 	if o.whatsapp != nil {
 		out = append(out, withInternalWhatsApp(o.whatsapp))
 	}
+	if o.signal != nil {
+		out = append(out, WithSignal(o.signal))
+	}
 	return out
 }
 

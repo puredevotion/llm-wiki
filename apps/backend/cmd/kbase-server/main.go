@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"time"
 
+	"llm-wiki/apps/backend/internal/clients/embeddings"
 	"llm-wiki/apps/backend/internal/config"
 	"llm-wiki/apps/backend/internal/connectors"
 	"llm-wiki/apps/backend/internal/controllers/rest"
 	"llm-wiki/apps/backend/internal/secretbox"
 	"llm-wiki/apps/backend/internal/services"
 	"llm-wiki/apps/backend/internal/storage/activity"
-	"llm-wiki/apps/backend/internal/clients/embeddings"
 	"llm-wiki/apps/backend/internal/storage/graph"
 	"llm-wiki/apps/backend/internal/storage/turso"
 )
@@ -84,7 +84,7 @@ func run() error {
 		embeds = embeddings.NewOpenAIClient(cfg.OpenAIAPIKey)
 		logger.Info("embeddings enabled")
 	}
-	
+
 	ingestion := services.NewIngestionService(
 		sqlStore.Actors(),
 		sqlStore.Sources(),
@@ -144,7 +144,8 @@ func run() error {
 		WithTasks(projectSvc, taskSvc, overviewSvc).
 		WithFeeds(companySvc, feedSvc).
 		WithConnectors(connectorSvc).
-		WithWhatsApp(services.NewWhatsAppService(connectorSvc))
+		WithWhatsApp(services.NewWhatsAppService(connectorSvc)).
+		WithSignal(connectors.NewSignalBridge(connectorSvc.Credentials))
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})
