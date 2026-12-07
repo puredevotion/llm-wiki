@@ -11,6 +11,8 @@ import {
   companySchema,
   connectorSchema,
   connectorTestSchema,
+  haSyncMarkSchema,
+  whatsappPairingSchema,
   eventSchema,
   list,
   overviewSchema,
@@ -25,6 +27,8 @@ import {
   type CompanyProfile,
   type Connector,
   type ConnectorTestResult,
+  type HASyncMark,
+  type WhatsAppPairing,
   type Decision,
   type Overview,
   type Project,
@@ -143,6 +147,29 @@ export function createApi(options: ApiOptions) {
     return parsed.data;
   }
 
+  /** A binary GET (an image), with the same auth and error handling as request; never cached. */
+  async function requestBlob(path: string): Promise<Blob> {
+    const token = options.getToken();
+    const headers: Record<string, string> = { Accept: "image/png" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    let response: Response;
+    try {
+      response = await options.fetch(`${options.baseUrl}/api/v1${path}`, {
+        method: "GET",
+        headers,
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError(0, "Cannot reach the knowledge base");
+    }
+    if (response.status === 401) options.onUnauthorized?.();
+    if (!response.ok) {
+      const text = (await response.text().catch(() => "")).trim();
+      throw new ApiError(response.status, text || `HTTP ${String(response.status)}`);
+    }
+    return response.blob();
+  }
+
   const tasks = list(taskSchema);
   const projects = list(projectSchema);
 
@@ -196,6 +223,25 @@ export function createApi(options: ApiOptions) {
       request("DELETE", `/connectors/${encodeURIComponent(kind)}`, z.undefined()),
     testConnector: (kind: string): Promise<ConnectorTestResult> =>
       request("POST", `/connectors/${encodeURIComponent(kind)}/test`, connectorTestSchema),
+    /** WhatsApp pairing state and QR (human only). */
+    whatsappPairing: (): Promise<WhatsAppPairing> =>
+      request("GET", "/connectors/whatsapp/qr", whatsappPairingSchema),
+    /** A fresh Signal device-link QR as a PNG (human only). */
+    signalQR: (): Promise<Blob> => requestBlob("/connectors/signal/qr"),
+    /** Home Assistant sync items deleted on one side, waiting for the owner (human only). */
+    haSyncMarked: async (): Promise<HASyncMark[]> =>
+      (
+        await request(
+          "GET",
+          "/connectors/homeassistant/sync",
+          z.object({ marked: z.array(haSyncMarkSchema).nullish() }),
+        )
+      ).marked ?? [],
+    resolveHASync: (kind: HASyncMark["kind"], kbId: string): Promise<void> =>
+      request("POST", "/connectors/homeassistant/sync/resolve", z.undefined(), {
+        kind,
+        kb_id: kbId,
+      }),
     /**
      * Whether the token belongs to a human principal. There is no whoami route in the contract, so
      * this probes GET /agents: 200 is human; the human-only 403 ("human principal required") is

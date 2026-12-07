@@ -185,6 +185,33 @@ export type Connector = z.infer<typeof connectorSchema>;
 export const connectorTestSchema = z.object({ ok: z.boolean(), message: z.string().default("") });
 export type ConnectorTestResult = z.infer<typeof connectorTestSchema>;
 
+/** WhatsApp bridge pairing state (GET /connectors/whatsapp/qr). The QR is a credential while valid. */
+export const whatsappPairingSchema = z.preprocess(
+  stripNulls,
+  z.object({
+    state: z.string(),
+    number: z.string().optional(),
+    qr: z.string().optional(),
+    png: z.string().optional(),
+  }),
+);
+export type WhatsAppPairing = z.infer<typeof whatsappPairingSchema>;
+
+/** A Home Assistant sync item deleted on one side, waiting for the owner. */
+export const haSyncMarkSchema = z.preprocess(
+  stripNulls,
+  z.object({
+    kind: z.enum(["task", "event"]),
+    kb_id: z.string(),
+    ha_entity: z.string(),
+    ha_uid: z.string(),
+    state: z.string(),
+    note: z.string().default(""),
+    last_synced_at: time,
+  }),
+);
+export type HASyncMark = z.infer<typeof haSyncMarkSchema>;
+
 export const activitySchema = z.preprocess(
   stripNulls,
   z.object({

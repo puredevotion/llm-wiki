@@ -239,9 +239,52 @@ export function createMockBackend(
     data = { ...data, connectors: data.connectors.map((c) => (c.kind === next.kind ? next : c)) };
   };
 
+  // Home Assistant sync items deleted on one side (mock state, not part of the fixtures).
+  let haMarked = [
+    {
+      kind: "task",
+      kb_id: "task-1",
+      ha_entity: "todo.house_tasks",
+      ha_uid: "u1",
+      state: "ha_deleted",
+      note: "removed in Home Assistant; the kbase item was kept",
+      last_synced_at: "2026-12-01T09:00:00Z",
+    },
+  ];
+
+  function connectorExtras(
+    c: Connector,
+    action: string,
+    sub: string | undefined,
+    m: string,
+    body: unknown,
+  ): MockResponse | undefined {
+    const configured = c.status !== "not_configured";
+    if (c.kind === "whatsapp" && action === "qr" && m === "GET")
+      return configured
+        ? json({ state: "qr", qr: "2@mock", png: "data:image/png;base64,iVBORw0KGgo=" })
+        : fail(409, "whatsapp connector is not configured");
+    if (c.kind === "signal" && action === "qr" && m === "GET")
+      return configured
+        ? { status: 200, body: "PNG" }
+        : fail(409, "signal connector is not configured");
+    if (c.kind === "homeassistant" && action === "sync") {
+      if (sub === undefined && m === "GET") return json({ marked: haMarked });
+      if (sub === "resolve" && m === "POST") {
+        const b = isRecord(body) ? body : {};
+        const found = haMarked.some((x) => x.kind === b["kind"] && x.kb_id === b["kb_id"]);
+        if (!found) return fail(404, "sync item not found");
+        haMarked = haMarked.filter((x) => !(x.kind === b["kind"] && x.kb_id === b["kb_id"]));
+        return { status: 204, body: "" };
+      }
+    }
+    return undefined;
+  }
+
   function connectors(
     kind: string | undefined,
     action: string | undefined,
+    sub: string | undefined,
     m: string,
     body: unknown,
   ): MockResponse {
@@ -249,6 +292,8 @@ export function createMockBackend(
       return m === "GET" ? json(data.connectors) : fail(405, "method not allowed");
     const c = data.connectors.find((x) => x.kind === kind);
     if (!c) return fail(404, "connector not found");
+    if (action !== undefined && action !== "test")
+      return connectorExtras(c, action, sub, m, body) ?? fail(404, "not found");
     if (action === "test") {
       if (m !== "POST") return fail(405, "method not allowed");
       const ok = c.status !== "not_configured" && c.status !== "unavailable";
@@ -297,7 +342,7 @@ export function createMockBackend(
       .replace(/^\/api\/v1\//, "")
       .split("/")
       .filter(Boolean);
-    const [resource, id, action] = parts;
+    const [resource, id, action, sub] = parts;
     const m = req.method.toUpperCase();
 
     switch (resource) {
@@ -397,7 +442,7 @@ export function createMockBackend(
         );
       }
       case "connectors":
-        return connectors(id, action, m, req.body);
+        return connectors(id, action, sub, m, req.body);
       case "agents":
         return human
           ? json([{ id: "actor-ui", name: "human-ui", kind: "human", status: "active" }])

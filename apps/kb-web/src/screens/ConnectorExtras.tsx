@@ -1,0 +1,217 @@
+// Per-connector extras on the Accounts tab: pairing WhatsApp, linking Signal and the Home Assistant
+// sync items waiting for the owner. QR codes are credentials while valid: they are fetched only on
+// request, never cached, and dropped as soon as the panel closes.
+import { useEffect, useState } from "react";
+import { useApp } from "../lib/app";
+import type { Connector, HASyncMark, WhatsAppPairing } from "../lib/schemas";
+import { useQuery } from "../lib/useQuery";
+import { ErrorNote, Muted, Text, XStack, YStack, formatWhen } from "../ui/kit";
+
+/** How often the WhatsApp pairing state is polled while the QR is shown (the QR rotates). */
+export const PAIRING_POLL_MS = 2500;
+
+const QR_STYLE: React.CSSProperties = { width: 240, height: 240, imageRendering: "pixelated" };
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : "Request failed";
+}
+
+function WhatsAppPairingPanel(): React.JSX.Element {
+  const { api } = useApp();
+  const [open, setOpen] = useState(false);
+  const [pairing, setPairing] = useState<WhatsAppPairing | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async (): Promise<void> => {
+      try {
+        const p = await api.whatsappPairing();
+        if (!live) return;
+        setPairing(p);
+        setError(undefined);
+        if (p.state !== "connected") timer = setTimeout(() => void poll(), PAIRING_POLL_MS);
+      } catch (e) {
+        if (live) setError(messageOf(e));
+      }
+    };
+    void poll();
+    return () => {
+      live = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [api, open]);
+
+  const close = (): void => {
+    setOpen(false);
+    setPairing(undefined);
+    setError(undefined);
+  };
+
+  return (
+    <YStack gap="2">
+      <XStack gap="3" flexWrap="wrap">
+        {open ? (
+          <button type="button" className="kb-btn" onClick={close}>
+            Hide
+          </button>
+        ) : (
+          <button type="button" className="kb-btn" onClick={() => setOpen(true)}>
+            Pair device
+          </button>
+        )}
+      </XStack>
+      {open && pairing?.state === "connected" ? (
+        <Text color="success">
+          Connected as {pairing.number ? `+${pairing.number}` : "the linked number"}.
+        </Text>
+      ) : null}
+      {open && pairing?.state === "qr" ? (
+        <YStack gap="2">
+          <Muted>
+            In WhatsApp on your phone: Settings, Linked devices, Link a device, then scan this code.
+          </Muted>
+          {pairing.png ? (
+            <img src={pairing.png} alt="WhatsApp pairing QR code" style={QR_STYLE} />
+          ) : (
+            <Muted>The QR image could not be rendered; try again in a few seconds.</Muted>
+          )}
+        </YStack>
+      ) : null}
+      {open && pairing !== undefined && pairing.state !== "qr" && pairing.state !== "connected" ? (
+        <Muted>Waiting for the bridge to offer a pairing code.</Muted>
+      ) : null}
+      {error ? <ErrorNote message={error} /> : null}
+    </YStack>
+  );
+}
+
+function SignalLinkPanel(): React.JSX.Element {
+  const { api } = useApp();
+  const [url, setUrl] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  // The object URL is released when it is replaced, hidden or the card unmounts.
+  useEffect(
+    () => () => {
+      if (url !== undefined) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
+
+  async function load(): Promise<void> {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const blob = await api.signalQR();
+      setUrl(URL.createObjectURL(blob));
+    } catch (e) {
+      setUrl(undefined);
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <YStack gap="2">
+      <XStack gap="3" flexWrap="wrap">
+        <button type="button" className="kb-btn" disabled={busy} onClick={() => void load()}>
+          {url === undefined ? "Link device" : "New code"}
+        </button>
+        {url !== undefined ? (
+          <button type="button" className="kb-btn" onClick={() => setUrl(undefined)}>
+            Hide
+          </button>
+        ) : null}
+      </XStack>
+      {url !== undefined ? (
+        <YStack gap="2">
+          <Muted>
+            In Signal on your phone: Settings, Linked devices, Link new device, then scan this code.
+          </Muted>
+          <img src={url} alt="Signal link QR code" style={QR_STYLE} />
+        </YStack>
+      ) : null}
+      {error ? <ErrorNote message={error} /> : null}
+    </YStack>
+  );
+}
+
+const MARK_LABEL: Record<string, string> = {
+  ha_deleted: "Deleted in Home Assistant",
+  kb_deleted: "Deleted in kbase",
+};
+
+function HASyncMarksPanel(): React.JSX.Element | null {
+  const { api } = useApp();
+  const marks = useQuery(() => api.haSyncMarked(), [api]);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const list = marks.data ?? [];
+
+  async function resolve(m: HASyncMark): Promise<void> {
+    setError(undefined);
+    try {
+      await api.resolveHASync(m.kind, m.kb_id);
+      marks.reload();
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
+
+  if (marks.error) return <ErrorNote message={`Couldn't load sync items: ${marks.error}`} />;
+  if (list.length === 0 && !error) return null;
+  return (
+    <YStack gap="2">
+      <Text fontWeight="700" color="text">
+        Sync items waiting for you
+      </Text>
+      <Muted>
+        A deletion on one side is never copied to the other. Resolve an item to let the next sync
+        create it again, or to forget it once both sides are gone.
+      </Muted>
+      <ul aria-label="Sync items waiting for you" className="kb-list">
+        {list.map((m) => (
+          <li key={`${m.kind}/${m.kb_id}`}>
+            <XStack gap="3" justifyContent="space-between" alignItems="center" flexWrap="wrap">
+              <YStack gap="1">
+                <Text color="text">
+                  {MARK_LABEL[m.state] ?? m.state}: {m.kind} {m.kb_id} ({m.ha_entity})
+                </Text>
+                <Muted>
+                  {m.note ? `${m.note}. ` : ""}Since {formatWhen(m.last_synced_at)}
+                </Muted>
+              </YStack>
+              <button type="button" className="kb-btn" onClick={() => void resolve(m)}>
+                Resolve
+              </button>
+            </XStack>
+          </li>
+        ))}
+      </ul>
+      {error ? <ErrorNote message={error} /> : null}
+    </YStack>
+  );
+}
+
+/** The extra panel for a configured connector, or null when it has none. */
+export function ConnectorExtras({
+  connector: c,
+}: {
+  connector: Connector;
+}): React.JSX.Element | null {
+  if (c.status === "not_configured" || c.status === "unavailable") return null;
+  switch (c.kind) {
+    case "whatsapp":
+      return <WhatsAppPairingPanel />;
+    case "signal":
+      return <SignalLinkPanel />;
+    case "homeassistant":
+      return <HASyncMarksPanel />;
+    default:
+      return null;
+  }
+}

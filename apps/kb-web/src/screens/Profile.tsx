@@ -26,6 +26,7 @@ import {
 } from "../ui/kit";
 import { ActivityPanel } from "./Activity";
 import { ApprovalsPanel } from "./Approvals";
+import { ConnectorExtras } from "./ConnectorExtras";
 
 export const PROFILE_TABS = [
   { key: "accounts", label: "Accounts" },
@@ -215,6 +216,7 @@ export function ConnectorCard({
             </YStack>
           </form>
         )}
+        <ConnectorExtras connector={c} />
         <div aria-live="polite">
           {saved ? <Text color="success">Saved.</Text> : null}
           {test ? (

@@ -33,9 +33,9 @@ hour and every send needs human approval), and expect to re-link occasionally.
 
 1. Profile page, Accounts tab, Signal: enter Bridge URL `http://signal-bridge:8080`, your number in
    E.164 (`+31612345678`), leave the token empty, Save.
-2. Open the QR (the web page loads `GET /api/v1/connectors/signal/qr`) and in Signal on your phone choose
+2. On the Signal card press Link device (it loads `GET /api/v1/connectors/signal/qr`) and in Signal on your phone choose
    Settings, Linked devices, Link new device, and scan it. The code changes on every request and is
-   short-lived; reload it if it expires.
+   short-lived; press New code if it expires.
 3. Press Test: it calls `/v1/about` and should show "connection ok".
 4. Give agents access with grants: `signal.read` at `allow`, `signal.send` at `approve`. `kb.*` and
    wildcard read grants do not cover them on purpose (inbound messages are untrusted).

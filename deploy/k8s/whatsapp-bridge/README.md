@@ -38,7 +38,8 @@ written to you first; do not send bulk or repetitive text.
 ## Pairing
 
 1. Make sure the bridge pod is running and the connector is saved.
-2. Open the pairing view in the web UI (it calls `GET /api/v1/connectors/whatsapp/qr`), or as the
+2. In the web UI open Profile, Accounts, WhatsApp and press Pair device (it polls
+   `GET /api/v1/connectors/whatsapp/qr` and stops once connected), or as the
    owner: `curl -H "Authorization: Bearer $HUMAN_TOKEN" https://<kbase>/api/v1/connectors/whatsapp/qr`.
 3. On the secondary phone: WhatsApp, Settings, Linked devices, Link a device, scan the QR. The code
    rotates every ~20 seconds, so the view must poll.
