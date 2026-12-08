@@ -104,6 +104,8 @@ export class Bridge {
   private attempts = 0;
   private stopped = false;
   private restartPending = false;
+  /** Bumped by every scheduled restart: only the newest timer may start the socket. */
+  private restartGen = 0;
   private readonly limiter: RateLimiter;
   private readonly now: () => number;
   private readonly schedule: (fn: () => void | Promise<void>, ms: number) => void;
@@ -280,7 +282,10 @@ export class Bridge {
     this.restartPending = true;
     const delay = Math.min(BASE_DELAY_MS * 2 ** this.attempts, MAX_DELAY_MS);
     this.attempts++;
-    this.schedule(() => this.start(), delay);
+    const gen = ++this.restartGen;
+    // A timer superseded by a later restart (logout while a reconnect was pending) does nothing,
+    // so two sockets never share the auth directory.
+    this.schedule(() => (gen === this.restartGen ? this.start() : undefined), delay);
   }
 
   /** The bridge clock, but always after the previous message, so receive times page cleanly. */

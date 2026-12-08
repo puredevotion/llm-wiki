@@ -359,6 +359,15 @@ describe("Bridge logout", () => {
     await vi.waitFor(() => expect(timers).toHaveLength(1));
   });
 
+  it("starts the socket once when logout runs while a reconnect is pending", async () => {
+    const { sock, bridge, timers } = setup();
+    await bridge.start();
+    sock.events.onClose({ loggedOut: false }); // dropped: a backoff restart is scheduled
+    await bridge.logout();
+    for (const t of timers) await t.fn();
+    expect(sock.starts).toBe(2); // the first start and one restart, never two sockets at once
+  });
+
   it("still clears local auth when the remote unlink fails", async () => {
     const { sock, bridge } = setup();
     await bridge.start();

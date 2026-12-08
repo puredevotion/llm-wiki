@@ -29,8 +29,21 @@ export class BaileysSocket implements WaSocket {
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
+    const previous = this.sock;
     this.sock = sock;
-    sock.ev.on("creds.update", () => void saveCreds());
+    if (previous) {
+      // Never two live sockets on one auth directory: the old one could overwrite the new creds.
+      try {
+        previous.end(undefined);
+      } catch {
+        // already closed
+      }
+    }
+    sock.ev.on("creds.update", () => {
+      if (this.sock === sock) {
+        void saveCreds();
+      }
+    });
     sock.ev.on("connection.update", (u) => {
       if (this.sock !== sock) {
         return; // a stale socket
@@ -48,6 +61,9 @@ export class BaileysSocket implements WaSocket {
       }
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
+      if (this.sock !== sock) {
+        return; // a stale socket
+      }
       const now = Math.floor(Date.now() / 1000);
       for (const m of messages) {
         const msg = toInbound(m, type, now);
