@@ -60,7 +60,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 	for k, v := range s.timeline {
 		timeline[k] = cloneTimelineEvent(v)
 	}
-	companyLinks, projectLinks := copyLinks(s.companyLinks), copyLinks(s.projectLinks)
+	companyLinks, projectLinks, actorLinks := copyLinks(s.companyLinks), copyLinks(s.projectLinks), copyLinks(s.actorLinks)
 	events := append([]*eventRow(nil), s.events...)
 	rows := make([]eventRow, len(events))
 	for i, e := range events {
@@ -71,7 +71,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) 
 		s.mu.Lock()
 		s.agents, s.approvals, s.audit = agents, approvals, audit
 		s.projects, s.tasks = projects, tasks
-		s.companies, s.timeline, s.companyLinks, s.projectLinks = companies, timeline, companyLinks, projectLinks
+		s.companies, s.timeline, s.companyLinks, s.projectLinks, s.actorLinks = companies, timeline, companyLinks, projectLinks, actorLinks
 		s.events = events
 		for i, e := range events {
 			*e = rows[i]

@@ -14,7 +14,7 @@ func TestCompanyContract(t *testing.T) { repotest.CompanyContract(t, NewStore().
 
 func TestEventLinkContract(t *testing.T) {
 	s := NewStore()
-	repotest.EventLinkContract(t, s.EventLinks(), s.Companies(), s.Projects(), s.Timeline())
+	repotest.EventLinkContract(t, s.EventLinks(), s.Companies(), s.Projects(), s.Timeline(), "act_ann")
 }
 
 func TestTimelineStore(t *testing.T) {

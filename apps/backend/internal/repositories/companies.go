@@ -48,8 +48,14 @@ type CompanyRepository interface {
 type EventLinkRepository interface {
 	LinkCompany(ctx context.Context, l domain.EventLink) error
 	LinkProject(ctx context.Context, l domain.EventLink) error
+	// LinkActor links an event to an actor (a person it involves); idempotent.
+	LinkActor(ctx context.Context, l domain.EventLink) error
+	// UnlinkProject and UnlinkActor remove one link; a missing link is not an error.
+	UnlinkProject(ctx context.Context, eventID, projectID string) error
+	UnlinkActor(ctx context.Context, eventID, actorID string) error
 	// CompanyEvents and ProjectEvents return links newest first (OccurredAt
 	// descending, then event id). A limit of zero or less means no limit.
 	CompanyEvents(ctx context.Context, companyID string, limit int) ([]domain.EventLink, error)
 	ProjectEvents(ctx context.Context, projectID string, limit int) ([]domain.EventLink, error)
+	ActorEvents(ctx context.Context, actorID string, limit int) ([]domain.EventLink, error)
 }

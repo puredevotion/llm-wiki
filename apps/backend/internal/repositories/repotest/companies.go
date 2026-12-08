@@ -132,7 +132,7 @@ func CompanyContract(t *testing.T, repo repositories.CompanyRepository) {
 // EventLinkContract exercises event links. companies and timeline share the
 // backing store with links.
 func EventLinkContract(t *testing.T, links repositories.EventLinkRepository, companies repositories.CompanyRepository,
-	projects repositories.ProjectRepository, timeline repositories.TimelineRepository) {
+	projects repositories.ProjectRepository, timeline repositories.TimelineRepository, actorID string) {
 	ctx := context.Background()
 	co := newCompany("Rabobank", base)
 	if _, _, err := companies.Upsert(ctx, co); err != nil {
@@ -183,6 +183,44 @@ func EventLinkContract(t *testing.T, links repositories.EventLinkRepository, com
 	}
 	if p, err := links.ProjectEvents(ctx, "proj_feed", 10); err != nil || len(p) != 2 || p[0].EventID != "evt_b" {
 		t.Fatalf("project events: %+v %v", p, err)
+	}
+	// Unlinking removes one link only; unlinking a missing link is not an error.
+	if err := links.UnlinkProject(ctx, "evt_a", "proj_feed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := links.UnlinkProject(ctx, "evt_a", "proj_feed"); err != nil {
+		t.Fatalf("unlink twice: %v", err)
+	}
+	if p, _ := links.ProjectEvents(ctx, "proj_feed", 10); len(p) != 1 || p[0].EventID != "evt_b" {
+		t.Fatalf("after unlink: %+v", p)
+	}
+	// Actor links mirror project links.
+	for _, l := range []domain.EventLink{
+		{EventID: "evt_a", EntityID: actorID, OccurredAt: day(0)},
+		{EventID: "evt_c", EntityID: actorID, OccurredAt: day(2)},
+		{EventID: "evt_c", EntityID: actorID, OccurredAt: day(2)},
+	} {
+		if err := links.LinkActor(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a, err := links.ActorEvents(ctx, actorID, 10); err != nil || len(a) != 2 || a[0].EventID != "evt_c" || a[1].EventID != "evt_a" {
+		t.Fatalf("actor events newest first: %+v %v", a, err)
+	}
+	if a, _ := links.ActorEvents(ctx, actorID, 1); len(a) != 1 {
+		t.Fatalf("actor limit: %+v", a)
+	}
+	if err := links.UnlinkActor(ctx, "evt_c", actorID); err != nil {
+		t.Fatal(err)
+	}
+	if err := links.UnlinkActor(ctx, "evt_c", actorID); err != nil {
+		t.Fatalf("unlink actor twice: %v", err)
+	}
+	if a, _ := links.ActorEvents(ctx, actorID, 10); len(a) != 1 || a[0].EventID != "evt_a" {
+		t.Fatalf("after actor unlink: %+v", a)
+	}
+	if err := links.LinkActor(ctx, domain.EventLink{EventID: "evt_nope", EntityID: actorID, OccurredAt: base}); !errors.Is(err, domain.ErrInvalidReference) {
+		t.Errorf("unknown event/actor: %v", err)
 	}
 	for name, err := range map[string]error{
 		"unknown company":       links.LinkCompany(ctx, domain.EventLink{EventID: "evt_a", EntityID: "co_nope", OccurredAt: base}),

@@ -142,9 +142,15 @@ func (r EventLinks) link(kind string, l domain.EventLink) error {
 	}
 	links := r.companyLinks
 	_, ok := r.companies[l.EntityID]
-	if kind == "project" {
+	switch kind {
+	case "project":
 		links = r.projectLinks
 		_, ok = r.projects[l.EntityID]
+		l.Role = ""
+	case "actor":
+		// The memory store keeps no actor table, so any actor id is accepted.
+		links = r.actorLinks
+		ok = l.EntityID != ""
 		l.Role = ""
 	}
 	if !ok {
@@ -161,13 +167,43 @@ func (r EventLinks) LinkProject(_ context.Context, l domain.EventLink) error {
 	return r.link("project", l)
 }
 
+func (r EventLinks) linksOf(kind string) map[linkKey]domain.EventLink {
+	switch kind {
+	case "project":
+		return r.projectLinks
+	case "actor":
+		return r.actorLinks
+	}
+	return r.companyLinks
+}
+
+func (r EventLinks) LinkActor(_ context.Context, l domain.EventLink) error {
+	return r.link("actor", l)
+}
+
+func (r EventLinks) ActorEvents(_ context.Context, actorID string, limit int) ([]domain.EventLink, error) {
+	return r.list("actor", actorID, limit), nil
+}
+
+func (r EventLinks) unlink(kind, eventID, entityID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.linksOf(kind), linkKey{eventID, entityID})
+	return nil
+}
+
+func (r EventLinks) UnlinkProject(_ context.Context, eventID, projectID string) error {
+	return r.unlink("project", eventID, projectID)
+}
+
+func (r EventLinks) UnlinkActor(_ context.Context, eventID, actorID string) error {
+	return r.unlink("actor", eventID, actorID)
+}
+
 func (r EventLinks) list(kind, entityID string, limit int) []domain.EventLink {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	links := r.companyLinks
-	if kind == "project" {
-		links = r.projectLinks
-	}
+	links := r.linksOf(kind)
 	out := []domain.EventLink{}
 	for k, l := range links {
 		if k.entity == entityID {

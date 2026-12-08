@@ -176,6 +176,7 @@ type eventLinkRepo struct{ *Store }
 var linkTables = map[string]struct{ table, col, ref string }{
 	"company": {"event_companies", "company_id", "companies"},
 	"project": {"event_projects", "project_id", "projects"},
+	"actor":   {"event_actors", "actor_id", "actors"},
 }
 
 func (r *eventLinkRepo) link(ctx context.Context, kind string, l domain.EventLink) error {
@@ -197,7 +198,7 @@ func (r *eventLinkRepo) link(ctx context.Context, kind string, l domain.EventLin
 			return err
 		}
 		_, err := r.q(ctx).ExecContext(ctx,
-			"INSERT INTO event_projects (event_id, project_id, occurred_at) VALUES (?, ?, ?) ON CONFLICT(event_id, project_id) DO UPDATE SET occurred_at = excluded.occurred_at",
+			"INSERT INTO "+t.table+" (event_id, "+t.col+", occurred_at) VALUES (?, ?, ?) ON CONFLICT(event_id, "+t.col+") DO UPDATE SET occurred_at = excluded.occurred_at",
 			l.EventID, l.EntityID, fmtTS(l.OccurredAt))
 		return err
 	})
@@ -247,4 +248,26 @@ func (r *eventLinkRepo) CompanyEvents(ctx context.Context, companyID string, lim
 
 func (r *eventLinkRepo) ProjectEvents(ctx context.Context, projectID string, limit int) ([]domain.EventLink, error) {
 	return r.list(ctx, "project", projectID, limit)
+}
+
+func (r *eventLinkRepo) LinkActor(ctx context.Context, l domain.EventLink) error {
+	return r.link(ctx, "actor", l)
+}
+
+func (r *eventLinkRepo) ActorEvents(ctx context.Context, actorID string, limit int) ([]domain.EventLink, error) {
+	return r.list(ctx, "actor", actorID, limit)
+}
+
+func (r *eventLinkRepo) unlink(ctx context.Context, kind, eventID, entityID string) error {
+	t := linkTables[kind]
+	_, err := r.q(ctx).ExecContext(ctx, "DELETE FROM "+t.table+" WHERE event_id = ? AND "+t.col+" = ?", eventID, entityID)
+	return err
+}
+
+func (r *eventLinkRepo) UnlinkProject(ctx context.Context, eventID, projectID string) error {
+	return r.unlink(ctx, "project", eventID, projectID)
+}
+
+func (r *eventLinkRepo) UnlinkActor(ctx context.Context, eventID, actorID string) error {
+	return r.unlink(ctx, "actor", eventID, actorID)
 }

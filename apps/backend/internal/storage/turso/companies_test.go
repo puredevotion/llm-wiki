@@ -18,7 +18,14 @@ func TestCompanyContract(t *testing.T) { repotest.CompanyContract(t, setupAgentD
 
 func TestEventLinkContract(t *testing.T) {
 	s := setupAgentDB(t)
-	repotest.EventLinkContract(t, s.EventLinks(), s.Companies(), s.Projects(), s.Timeline())
+	if err := s.Actors().Save(context.Background(), &domain.Actor{ID: "act_ann", Kind: "person", DisplayName: "Ann", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	repotest.EventLinkContract(t, s.EventLinks(), s.Companies(), s.Projects(), s.Timeline(), "act_ann")
+	err := s.EventLinks().LinkActor(context.Background(), domain.EventLink{EventID: "evt_a", EntityID: "act_nope", OccurredAt: time.Now()})
+	if !errors.Is(err, domain.ErrInvalidReference) {
+		t.Fatalf("unknown actor: %v", err)
+	}
 }
 
 func TestCompanySchemaConstraints(t *testing.T) {
