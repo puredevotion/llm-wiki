@@ -103,6 +103,15 @@ describe("POST /send", () => {
     expect(await r.text()).not.toContain("secret");
   });
 
+  it("accepts the longest valid text even when the Go client escapes every character", async () => {
+    const { call, sock } = await boot();
+    sock.events.onOpen("316");
+    // Go's json.Marshal writes "<" as the 6-byte \u003c: 4096 of them are ~24.6 KB.
+    const raw = `{"to":"31611111111","text":"${"\\u003c".repeat(4096)}"}`;
+    const r = await call("POST", "/send", undefined, undefined, raw);
+    expect(r.status).toBe(200);
+  });
+
   it("rejects oversized bodies", async () => {
     const { call } = await boot();
     const r = await call("POST", "/send", { to: "31611111111", text: "x".repeat(40_000) });

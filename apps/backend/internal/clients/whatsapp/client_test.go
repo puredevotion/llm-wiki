@@ -151,6 +151,7 @@ func TestSendErrors(t *testing.T) {
 		{409, "", ErrNotConnected},
 		{429, "42", ErrRateLimited},
 		{400, "", ErrBadRequest},
+		{413, "", ErrBadRequest}, // body too large is a validation error, not an unavailable bridge
 		{502, "", ErrBridge},
 	}
 	for _, tc := range cases {

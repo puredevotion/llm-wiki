@@ -130,7 +130,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	case resp.StatusCode == http.StatusTooManyRequests:
 		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 		return &RateLimitError{RetryAfter: time.Duration(secs) * time.Second}
-	case resp.StatusCode == http.StatusBadRequest:
+	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge:
 		return ErrBadRequest
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return fmt.Errorf("%w: http %d", ErrBridge, resp.StatusCode)

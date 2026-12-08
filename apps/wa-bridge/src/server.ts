@@ -8,7 +8,9 @@ export interface ServerOptions {
   log: Logger;
 }
 
-const MAX_BODY = 16 * 1024;
+// The longest valid text (4096 UTF-16 units) escaped by Go's json.Marshal as 6-byte \uXXXX is
+// ~24.6 KB, plus the recipient and JSON overhead.
+const MAX_BODY = 32 * 1024;
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
 
