@@ -51,15 +51,17 @@ describe("activity failure", () => {
   it("shows the error with context and not the empty state", async () => {
     renderWith("#/activity", { failActivity: true });
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/couldn.t load activity/i);
-    expect(screen.queryByText("No activity yet.")).not.toBeInTheDocument();
+    expect(alert).toHaveTextContent(/couldn.t load the audit log/i);
+    expect(screen.queryByText("No audit entries yet.")).not.toBeInTheDocument();
   });
 
   it("does the same on the overview", async () => {
     renderWith("#/overview", { failActivity: true });
-    const section = await screen.findByRole("region", { name: "Recent activity" });
-    expect(await within(section).findByRole("alert")).toHaveTextContent(/couldn.t load activity/i);
-    expect(within(section).queryByText("No activity yet.")).not.toBeInTheDocument();
+    const section = await screen.findByRole("region", { name: "Recent audit log" });
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      /couldn.t load the audit log/i,
+    );
+    expect(within(section).queryByText("No audit entries yet.")).not.toBeInTheDocument();
   });
 });
 

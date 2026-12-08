@@ -93,6 +93,14 @@ describe("api client against the mock backend", () => {
     expect(feed[0]?.type).toBe("task.created");
   });
 
+  it("serves a project's and a person's timeline events, and 404s unknown ids", async () => {
+    const { api } = setup();
+    expect((await api.projectEvents("proj-wiki")).map((e) => e.id)).toEqual(["evt-s2", "evt-s1"]);
+    expect((await api.actorEvents("actor-ada")).map((e) => e.id)).toEqual(["evt-s2", "evt-s1"]);
+    expect(await api.actorEvents("actor-grace")).toEqual([]);
+    await expect(api.actorEvents("nope")).rejects.toMatchObject({ status: 404 });
+  });
+
   it("lets only human principals decide approvals", async () => {
     const machine = setup("agent-bot");
     await expect(machine.api.decide("appr-1", "approve")).rejects.toMatchObject({ status: 403 });
@@ -214,10 +222,12 @@ describe("api client error handling", () => {
     await api.tasks({ status: "next", project_id: "" });
     await api.activity({ entity: "e", limit: 5 });
     await api.approvals("pending");
+    await api.actorEvents("a 1", { limit: 3 });
     expect(urls).toEqual([
       "http://x/api/v1/tasks?status=next",
       "http://x/api/v1/activity?entity=e&limit=5",
       "http://x/api/v1/approvals?status=pending",
+      "http://x/api/v1/actors/a%201/events?limit=3",
     ]);
   });
 });

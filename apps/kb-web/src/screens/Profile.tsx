@@ -1,4 +1,4 @@
-// Profile: the owner's accounts (connector credentials), plus approvals and activity. Tabs are
+// Profile: the owner's accounts (connector credentials), plus approvals and the audit log. Tabs are
 // links (#/profile?tab=...), so every tab is deep-linkable. Secrets are write-only: they are never
 // prefilled, never shown, and an empty secret on save means "keep the stored value".
 import { useState } from "react";
@@ -31,7 +31,7 @@ import { ConnectorExtras } from "./ConnectorExtras";
 export const PROFILE_TABS = [
   { key: "accounts", label: "Accounts" },
   { key: "approvals", label: "Approvals" },
-  { key: "activity", label: "Activity" },
+  { key: "activity", label: "Audit log" },
 ] as const;
 type TabKey = (typeof PROFILE_TABS)[number]["key"];
 
@@ -266,7 +266,7 @@ export function ProfileScreen(): React.JSX.Element {
   const requested = query.get("tab");
   const tab: TabKey = PROFILE_TABS.find((t) => t.key === requested)?.key ?? "accounts";
   return (
-    <Page title="Profile" subtitle="Accounts, approvals and activity">
+    <Page title="Profile" subtitle="Accounts, approvals and audit log">
       <div role="tablist" aria-label="Profile sections" className="kb-tabs">
         {PROFILE_TABS.map((t) => (
           <a

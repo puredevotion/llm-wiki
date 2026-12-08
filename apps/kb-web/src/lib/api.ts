@@ -197,11 +197,18 @@ export function createApi(options: ApiOptions) {
       request("POST", "/projects", projectSchema, input),
     updateProject: (id: string, patch: Partial<NewProject>): Promise<Project> =>
       request("PATCH", `/projects/${encodeURIComponent(id)}`, projectSchema, patch),
-    /** Events linked to a project (a feed project's news items), newest first. */
+    /** Events linked to a project (sessions, meetings, decisions, news items), newest first. */
     projectEvents: (id: string, q: { limit?: number } = {}): Promise<TimelineEvent[]> =>
       request(
         "GET",
         `/projects/${encodeURIComponent(id)}/events${query({ ...q })}`,
+        list(eventSchema),
+      ),
+    /** Events a person (or team) is linked to, newest first. */
+    actorEvents: (id: string, q: { limit?: number } = {}): Promise<TimelineEvent[]> =>
+      request(
+        "GET",
+        `/actors/${encodeURIComponent(id)}/events${query({ ...q })}`,
         list(eventSchema),
       ),
     companies: (q: CompanyQuery = {}): Promise<Company[]> =>

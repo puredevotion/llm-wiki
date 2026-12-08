@@ -40,7 +40,7 @@ describe("profile routing", () => {
 
   it("redirects activity and switches tabs", async () => {
     renderApp({ hash: "#/activity" });
-    expect(await screen.findByRole("list", { name: "Activity" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Audit log" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/profile?tab=activity");
     await user().click(screen.getByRole("tab", { name: "Accounts" }));
     expect(await screen.findByRole("region", { name: "Gmail" })).toBeInTheDocument();

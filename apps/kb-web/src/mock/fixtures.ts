@@ -223,6 +223,38 @@ export function seedFixtures(now: Date): Fixtures {
     ),
   ];
 
+  // Human events on a project's timeline (a series of sessions). Links live in metadata here;
+  // the backend keeps them in link tables.
+  const session = (
+    id: string,
+    n: number,
+    title: string,
+    body: string,
+    ahead: number,
+    extra: Record<string, unknown> = {},
+  ): TimelineEvent => ({
+    id,
+    kind: "meeting",
+    title,
+    body,
+    starts_at: at(ahead),
+    recorded_at: at(-DAY),
+    created_by: "actor-ada",
+    metadata: { project_id: "proj-wiki", actor_ids: ["actor-ada"], session: n, ...extra },
+  });
+  const sessions: TimelineEvent[] = [
+    session("evt-s2", 2, "Session 2: specs", "Spec quality.\nBring a draft spec.", 14 * DAY, {
+      date_status: "tentative",
+    }),
+    session(
+      "evt-s1",
+      1,
+      "Session 1: kick-off",
+      "Goals and ground rules.\nAgreed the cadence.",
+      2 * DAY,
+    ),
+  ];
+
   const news = seedNews(now);
   return {
     projects: [...projects, news.project],
@@ -232,7 +264,7 @@ export function seedFixtures(now: Date): Fixtures {
     approvals,
     activity: [...activity, ...news.activity],
     companies: news.companies,
-    events: news.events,
+    events: [...news.events, ...sessions],
     connectors: seedConnectors(now),
   };
 }

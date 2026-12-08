@@ -332,11 +332,16 @@ describe("projects", () => {
     expect(screen.getByText("Phase 1.5: web UI, tasks and projects.")).toBeInTheDocument();
     const people = screen.getByRole("region", { name: "People" });
     expect(await within(people).findByText("Ada Lovelace")).toBeInTheDocument();
-    expect(
-      await within(screen.getByRole("region", { name: "Project activity" })).findByText(
-        /Completed/,
-      ),
-    ).toBeInTheDocument();
+    const timeline = screen.getByRole("region", { name: "Project timeline" });
+    expect(await within(timeline).findByText("Session 1: kick-off")).toBeInTheDocument();
+    expect(within(timeline).getByText(/Goals and ground rules/)).toBeInTheDocument();
+    expect(within(timeline).getByText("tentative")).toBeInTheDocument();
+    // Oldest first, and no technical log entries in it.
+    const titles = within(timeline)
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+    expect(titles).toEqual(["Session 1: kick-off", "Session 2: specs"]);
+    expect(within(timeline).queryByText(/Completed/)).toBeNull();
     await user().selectOptions(screen.getByLabelText("Status"), "paused");
     await waitFor(() =>
       expect(view.backend.fixtures().projects.find((p) => p.id === "proj-wiki")?.status).toBe(
@@ -359,7 +364,14 @@ describe("people", () => {
     expect(screen.getByRole("link", { name: "Platform" })).toBeInTheDocument();
   });
 
-  it("shows a person's assigned and awaited tasks and activity", async () => {
+  it("shows a person's timeline of events", async () => {
+    renderApp({ hash: "#/people/actor-ada" });
+    const region = await screen.findByRole("region", { name: "Person timeline" });
+    expect(await within(region).findByText("Session 1: kick-off")).toBeInTheDocument();
+    expect(within(region).queryByText(/Completed/)).toBeNull();
+  });
+
+  it("shows a person's assigned and awaited tasks", async () => {
     renderApp({ hash: "#/people/actor-grace" });
     expect(await screen.findByRole("heading", { name: "Grace Hopper" })).toBeInTheDocument();
     expect(
@@ -373,7 +385,9 @@ describe("people", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      await within(screen.getByRole("region", { name: "Person activity" })).findByText(/Moved/),
+      await within(screen.getByRole("region", { name: "Person timeline" })).findByText(
+        "Nothing on the timeline yet.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -516,6 +530,6 @@ describe("activity", () => {
     view.backend.handle = (req) =>
       req.path.endsWith("/activity") ? { status: 200, body: [] } : original(req);
     await user().selectOptions(screen.getByLabelText("Actor"), "actor-ada");
-    expect(await screen.findByText("No activity yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No audit entries yet.")).toBeInTheDocument();
   });
 });

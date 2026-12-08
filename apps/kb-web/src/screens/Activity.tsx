@@ -1,4 +1,5 @@
-// Activity feed from /api/v1/activity, filterable by actor, with links to the entities it touched.
+// Audit log from /api/v1/activity: the technical record of who changed what, filterable by actor.
+// It is not a project or person timeline; those show events (see Timeline.tsx).
 import { useState } from "react";
 import { useApi } from "../lib/app";
 import { useDirectory } from "../lib/directory";
@@ -35,9 +36,9 @@ export function ActivityList({
   entries: readonly ActivityEntry[];
   loading?: boolean;
 }): React.JSX.Element {
-  if (entries.length === 0) return loading ? <Loading /> : <Empty>No activity yet.</Empty>;
+  if (entries.length === 0) return loading ? <Loading /> : <Empty>No audit entries yet.</Empty>;
   return (
-    <ul className="kb-list" aria-label="Activity">
+    <ul className="kb-list" aria-label="Audit log">
       {entries.map((e) => (
         <li key={e.id} className="kb-card">
           <YStack gap="1">
@@ -88,7 +89,7 @@ export function ActivityPanel(): React.JSX.Element {
         </select>
       </label>
       {feed.error ? (
-        <ErrorNote message={`Couldn't load activity: ${feed.error}`} onRetry={feed.reload} />
+        <ErrorNote message={`Couldn't load the audit log: ${feed.error}`} onRetry={feed.reload} />
       ) : (
         <ActivityList entries={feed.data ?? []} loading={feed.loading} />
       )}

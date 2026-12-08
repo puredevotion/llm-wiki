@@ -424,6 +424,16 @@ export function createMockBackend(
         if (m !== "GET") return fail(405, "method not allowed");
         return id === undefined ? listCompanies(req.query) : companyProfile(id);
       case "actors":
+        if (id !== undefined && action === "events") {
+          if (m !== "GET") return fail(405, "method not allowed");
+          if (!data.actors.some((a) => a.id === id) && !data.teams.some((x) => x.id === id))
+            return fail(404, "not found");
+          const linked = data.events.filter((e) => {
+            const ids: unknown = e.metadata["actor_ids"];
+            return Array.isArray(ids) && ids.includes(id);
+          });
+          return json(newestFirst(linked).slice(0, limitOf(req.query)));
+        }
         // The wire shape of the Go struct, not the UI's normalised one.
         return json(data.actors.map(({ name, ...rest }) => ({ ...rest, display_name: name })));
       case "teams":

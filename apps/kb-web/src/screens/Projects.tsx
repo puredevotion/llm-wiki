@@ -1,5 +1,5 @@
 // Projects: a list with quick create, and a detail with tasks (by column), people involved,
-// activity and notes (the description).
+// a timeline of its events (sessions, meetings, decisions) and notes (the description).
 import { useState } from "react";
 import { useApi } from "../lib/app";
 import { useDirectory } from "../lib/directory";
@@ -8,8 +8,8 @@ import { projectStatusSchema, type ProjectStatus } from "../lib/schemas";
 import { STATUS_LABEL, groupByStatus } from "../lib/tasks";
 import { useNewsCounts } from "../lib/useNewsCounts";
 import { useQuery } from "../lib/useQuery";
-import { ActivityList } from "./Activity";
 import { EventList } from "./Companies";
+import { TimelineList } from "./Timeline";
 import {
   Chip,
   Empty,
@@ -105,7 +105,6 @@ export function ProjectDetailScreen({ id }: { id: string }): React.JSX.Element {
   const directory = useDirectory();
   const project = useQuery(() => api.project(id), [api, id]);
   const tasks = useQuery(() => api.tasks({ project_id: id }), [api, id]);
-  const activity = useQuery(() => api.activity({ entity: id, limit: 20 }), [api, id]);
   const news = useQuery(() => api.projectEvents(id, { limit: 50 }), [api, id]);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -123,6 +122,11 @@ export function ProjectDetailScreen({ id }: { id: string }): React.JSX.Element {
       </Page>
     );
 
+  // Feed projects hold news items (newest first, own section); everything else is the
+  // project's own timeline of sessions, meetings and decisions.
+  const allEvents = news.data ?? [];
+  const newsItems = allEvents.filter((e) => e.kind === "news");
+  const timeline = allEvents.filter((e) => e.kind !== "news");
   const columns = groupByStatus(tasks.data ?? []);
   const people = [
     ...new Set(
@@ -173,11 +177,11 @@ export function ProjectDetailScreen({ id }: { id: string }): React.JSX.Element {
           {p.description ? <Text color="text">{p.description}</Text> : <Muted>No notes yet.</Muted>}
         </YStack>
       </section>
-      {(news.data ?? []).length > 0 ? (
+      {newsItems.length > 0 ? (
         <section aria-label="News">
           <YStack gap="3">
             <H2>News</H2>
-            <EventList events={news.data ?? []} label="News items" />
+            <EventList events={newsItems} label="News items" />
           </YStack>
         </section>
       ) : null}
@@ -218,12 +222,18 @@ export function ProjectDetailScreen({ id }: { id: string }): React.JSX.Element {
           </XStack>
         </YStack>
       </section>
-      <section aria-label="Project activity">
-        <YStack gap="3">
-          <H2>Timeline</H2>
-          <ActivityList entries={activity.data ?? []} loading={activity.loading} />
-        </YStack>
-      </section>
+      {newsItems.length > 0 && timeline.length === 0 ? null : (
+        <section aria-label="Project timeline">
+          <YStack gap="3">
+            <H2>Timeline</H2>
+            {news.loading && news.data === undefined ? (
+              <Loading />
+            ) : (
+              <TimelineList events={timeline} label="Project timeline events" />
+            )}
+          </YStack>
+        </section>
+      )}
     </Page>
   );
 }

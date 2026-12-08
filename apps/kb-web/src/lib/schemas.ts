@@ -333,6 +333,11 @@ export function newsMeta(event: TimelineEvent): NewsMeta {
   };
 }
 
+/** True when an event's date is a plan, not a confirmed fact (metadata.date_status). */
+export function isTentative(event: Pick<TimelineEvent, "metadata">): boolean {
+  return event.metadata["date_status"] === "tentative";
+}
+
 /** When an event happened, for display and ordering. */
 export function eventDate(
   event: Pick<TimelineEvent, "occurred_at" | "starts_at" | "recorded_at">,

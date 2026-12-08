@@ -1,11 +1,11 @@
 // People: actors (people and agents) and teams, with a detail that shows the tasks they carry and
-// wait on, and what they did. The REST contract exposes no team membership yet, so a team's detail
-// shows its activity only.
+// wait on, and their timeline of events. The REST contract exposes no team membership yet, so a team's detail
+// shows its timeline only.
 import { useApi } from "../lib/app";
 import { useDirectory } from "../lib/directory";
 import { hrefFor } from "../lib/router";
 import { useQuery } from "../lib/useQuery";
-import { ActivityList } from "./Activity";
+import { TimelineList } from "./Timeline";
 import {
   Chip,
   Empty,
@@ -73,7 +73,7 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
   const api = useApi();
   const directory = useDirectory();
   const tasks = useQuery(() => api.tasks(), [api]);
-  const activity = useQuery(() => api.activity({ actor: id, limit: 20 }), [api, id]);
+  const events = useQuery(() => api.actorEvents(id, { limit: 100 }), [api, id]);
 
   if (directory.loading)
     return (
@@ -138,10 +138,19 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
       ) : (
         <Muted>Team membership is not exposed by the API yet.</Muted>
       )}
-      <section aria-label="Person activity">
+      <section aria-label="Person timeline">
         <YStack gap="3">
-          <H2>Activity</H2>
-          <ActivityList entries={activity.data ?? []} loading={activity.loading} />
+          <H2>Timeline</H2>
+          {events.error ? (
+            <ErrorNote
+              message={`Couldn't load the timeline: ${events.error}`}
+              onRetry={events.reload}
+            />
+          ) : events.loading && events.data === undefined ? (
+            <Loading />
+          ) : (
+            <TimelineList events={events.data ?? []} label="Person timeline events" />
+          )}
         </YStack>
       </section>
     </Page>

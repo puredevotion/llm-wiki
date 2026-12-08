@@ -54,6 +54,14 @@ export function H2({ children }: { children: React.ReactNode }): React.JSX.Eleme
   );
 }
 
+export function H3({ children }: { children: React.ReactNode }): React.JSX.Element {
+  return (
+    <Text render="h3" fontFamily="heading" fontSize="5" fontWeight="600" color="text" margin={0}>
+      {children}
+    </Text>
+  );
+}
+
 export function Muted({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <Text fontSize="3" color="textMuted">

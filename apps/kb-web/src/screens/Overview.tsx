@@ -119,15 +119,15 @@ export function OverviewScreen(): React.JSX.Element {
           </section>
         </>
       )}
-      <section aria-label="Recent activity">
+      <section aria-label="Recent audit log">
         <YStack gap="3">
           <XStack justifyContent="space-between" alignItems="center">
-            <H2>Recent activity</H2>
-            <a href={hrefFor("/activity")}>All activity</a>
+            <H2>Recent audit log</H2>
+            <a href={hrefFor("/activity")}>Full audit log</a>
           </XStack>
           {activity.error ? (
             <ErrorNote
-              message={`Couldn't load activity: ${activity.error}`}
+              message={`Couldn't load the audit log: ${activity.error}`}
               onRetry={activity.reload}
             />
           ) : (

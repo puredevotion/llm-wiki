@@ -48,7 +48,7 @@ describe("companies api against the mock backend", () => {
     const times = events.map((e) => e.occurred_at ?? e.recorded_at);
     expect(times).toEqual(times.toSorted().toReversed());
     expect(await api.projectEvents("proj-cre", { limit: 1 })).toHaveLength(1);
-    expect(await api.projectEvents("proj-wiki")).toEqual([]);
+    expect(await api.projectEvents("proj-homelab")).toEqual([]);
     await expect(api.projectEvents("missing")).rejects.toMatchObject({ status: 404 });
   });
 
