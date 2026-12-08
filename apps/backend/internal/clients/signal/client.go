@@ -152,9 +152,9 @@ func (c *Client) Linked(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var numbers []string
-	if err := json.Unmarshal(data, &numbers); err != nil {
-		return false, errors.New("signal: unexpected response from bridge")
+	numbers, err := accountNumbers(data)
+	if err != nil {
+		return false, err
 	}
 	for _, n := range numbers {
 		if n == c.number {
@@ -162,6 +162,31 @@ func (c *Client) Linked(ctx context.Context) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// accountNumbers reads the /v1/accounts answer: older bridges list bare numbers, newer ones
+// (0.102) list objects with a "number" and an "aci".
+func accountNumbers(data []byte) ([]string, error) {
+	var raws []json.RawMessage
+	if err := json.Unmarshal(data, &raws); err != nil {
+		return nil, errors.New("signal: unexpected response from bridge")
+	}
+	out := make([]string, 0, len(raws))
+	for _, raw := range raws {
+		var n string
+		if json.Unmarshal(raw, &n) == nil {
+			out = append(out, n)
+			continue
+		}
+		var obj struct {
+			Number string `json:"number"`
+		}
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, errors.New("signal: unexpected response from bridge")
+		}
+		out = append(out, obj.Number)
+	}
+	return out, nil
 }
 
 // Status asks the bridge about itself, which proves it is reachable.

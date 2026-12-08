@@ -253,6 +253,15 @@ func TestLinked(t *testing.T) {
 	if ok, err := c.Linked(context.Background()); err != nil || !ok {
 		t.Fatalf("linked: %v %v", ok, err)
 	}
+	// signal-cli-rest-api 0.102 answers with objects, not bare numbers.
+	accounts = `[{"number":"+31612345678","aci":"002de937-5b1e-4318-8308-3f06b91ff176"}]`
+	if ok, err := c.Linked(context.Background()); err != nil || !ok {
+		t.Fatalf("linked (object form): %v %v", ok, err)
+	}
+	accounts = `[{"number":"+31699999999","aci":"x"}]`
+	if ok, err := c.Linked(context.Background()); err != nil || ok {
+		t.Fatalf("other number linked, not ours: %v %v", ok, err)
+	}
 	accounts = `[]`
 	if ok, err := c.Linked(context.Background()); err != nil || ok {
 		t.Fatalf("not linked: %v %v", ok, err)
