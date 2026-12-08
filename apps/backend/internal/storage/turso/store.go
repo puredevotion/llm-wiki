@@ -263,6 +263,25 @@ func (r *identityRepo) AddTeamMember(ctx context.Context, m *domain.TeamMember) 
 	return err
 }
 
+func (r *identityRepo) ListTeamMembers(ctx context.Context, limit int) ([]*domain.TeamMember, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT team_id, actor_id, role, created_at FROM team_members ORDER BY team_id ASC, created_at ASC, actor_id ASC LIMIT ?", limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list team members: %w", err)
+	}
+	defer rows.Close()
+	var out []*domain.TeamMember
+	for rows.Next() {
+		var m domain.TeamMember
+		var createdAt string
+		if err := rows.Scan(&m.TeamID, &m.ActorID, &m.Role, &createdAt); err != nil {
+			return nil, fmt.Errorf("failed to scan team member: %w", err)
+		}
+		m.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
+		out = append(out, &m)
+	}
+	return out, rows.Err()
+}
+
 func (r *identityRepo) ListOrganizations(ctx context.Context, limit int) ([]*domain.Organization, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT id, name, metadata_json, created_at FROM organizations ORDER BY name ASC LIMIT ?", limit)
 	if err != nil {

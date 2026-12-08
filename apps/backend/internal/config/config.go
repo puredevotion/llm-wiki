@@ -44,6 +44,12 @@ type Config struct {
 	HATodoLists    []string
 	HACalendars    []string
 
+	// ContactsPollInterval (KBASE_CONTACTS_POLL_SECONDS, default 120; 0 turns contact discovery
+	// off) is how often incoming WhatsApp and Signal authors are turned into people.
+	// OwnerNumber (KBASE_OWNER_NUMBER) is the owner's own number, never made a contact.
+	ContactsPollInterval time.Duration
+	OwnerNumber          string
+
 	// ProjectorInterval (KBASE_PROJECTOR_INTERVAL_MS) is how often the
 	// activity projector polls the domain-event outbox.
 	ProjectorInterval time.Duration
@@ -118,6 +124,9 @@ func FromEnv() Config {
 		HASyncInterval: time.Duration(envUintZero("KBASE_HA_SYNC_INTERVAL_SECONDS", 300)) * time.Second,
 		HATodoLists:    envListUnlessSet("KBASE_HA_TODO_LISTS", "todo.house_tasks"),
 		HACalendars:    envListUnlessSet("KBASE_HA_CALENDARS", "calendar.house_duties"),
+
+		ContactsPollInterval: time.Duration(envUintZero("KBASE_CONTACTS_POLL_SECONDS", 120)) * time.Second,
+		OwnerNumber:          envOrDefault("KBASE_OWNER_NUMBER", "+31638325884"),
 
 		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}

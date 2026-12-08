@@ -162,6 +162,43 @@ func (s *IdentityService) ListTeams(ctx context.Context, limit int) ([]*domain.T
 	return s.identity.ListTeams(ctx, limit)
 }
 
+// TeamView is a team with the ids of its members, as GET /api/v1/teams serves it.
+type TeamView struct {
+	domain.Team
+	Members []string
+}
+
+// maxTeamMembers bounds how many memberships one teams listing reads.
+const maxTeamMembers = 10000
+
+// ListTeamsWithMembers lists teams and who belongs to each. A store that cannot list members
+// gives empty member lists.
+func (s *IdentityService) ListTeamsWithMembers(ctx context.Context, limit int) ([]TeamView, error) {
+	teams, err := s.ListTeams(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	members := map[string][]string{}
+	if l, ok := s.identity.(repositories.TeamMemberLister); ok {
+		all, err := l.ListTeamMembers(ctx, maxTeamMembers)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list team members: %w", err)
+		}
+		for _, m := range all {
+			members[m.TeamID] = append(members[m.TeamID], m.ActorID)
+		}
+	}
+	out := make([]TeamView, 0, len(teams))
+	for _, t := range teams {
+		m := members[t.ID]
+		if m == nil {
+			m = []string{}
+		}
+		out = append(out, TeamView{Team: *t, Members: m})
+	}
+	return out, nil
+}
+
 func (s *IdentityService) ListOrganizations(ctx context.Context, limit int) ([]*domain.Organization, error) {
 	if limit <= 0 {
 		limit = 100

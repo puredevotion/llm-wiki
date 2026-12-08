@@ -33,7 +33,7 @@ describe("api client against the mock backend", () => {
       someday: 2,
       done: 1,
       projects: 4,
-      people: 3,
+      people: 5,
     });
     expect(o.overdue_tasks).toBe(1);
     expect(o.due_today).toBe(1);

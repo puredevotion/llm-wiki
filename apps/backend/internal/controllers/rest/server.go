@@ -234,7 +234,7 @@ func (s *Server) getTeams(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	teams, err := s.idSvc.ListTeams(r.Context(), limit)
+	teams, err := s.idSvc.ListTeamsWithMembers(r.Context(), limit)
 	if err != nil {
 		s.logger.Error("failed to list teams", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)

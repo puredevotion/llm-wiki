@@ -138,14 +138,25 @@ func run() error {
 	}
 	connectorSvc := services.NewConnectorService(sqlStore.Connectors(), secretBox).WithEnvHomeAssistant(cfg.HAURL, cfg.HAToken)
 	connectors.Register(connectorSvc)
+	waSvc := services.NewWhatsAppService(connectorSvc)
+	signalBridge := connectors.NewSignalBridge(connectorSvc.Credentials)
+	// Contact discovery: authors of incoming messages become people. When it runs it is the only
+	// reader of the Signal bridge (reading consumes there) and the agent reads from its inbox.
+	var contactPoller *services.ContactPoller
+	if cfg.ContactsPollInterval > 0 {
+		signalInbox := connectors.NewSignalInbox()
+		signalBridge.WithInbox(signalInbox)
+		contactSvc := services.NewContactService(sqlStore.Actors(), idSvc, cfg.OwnerNumber).WithLogger(logger)
+		contactPoller = services.NewContactPoller(contactSvc, waSvc, signalBridge, signalInbox).WithLogger(logger)
+	}
 	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
 		WithAgents(agentSvc, gatewaySvc).
 		WithActivity(activitySvc).
 		WithTasks(projectSvc, taskSvc, overviewSvc).
 		WithFeeds(companySvc, feedSvc).
 		WithConnectors(connectorSvc).
-		WithWhatsApp(services.NewWhatsAppService(connectorSvc)).
-		WithSignal(connectors.NewSignalBridge(connectorSvc.Credentials))
+		WithWhatsApp(waSvc).
+		WithSignal(signalBridge)
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})
@@ -162,6 +173,13 @@ func run() error {
 	go func() {
 		defer close(haSyncDone)
 		haSync.Run(ctx, cfg.HASyncInterval)
+	}()
+	contactsDone := make(chan struct{})
+	go func() {
+		defer close(contactsDone)
+		if contactPoller != nil {
+			contactPoller.Run(ctx, cfg.ContactsPollInterval)
+		}
 	}()
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -193,6 +211,11 @@ func run() error {
 	case <-haSyncDone:
 	case <-shutdownCtx.Done():
 		logger.Warn("home assistant sync did not stop in time")
+	}
+	select {
+	case <-contactsDone:
+	case <-shutdownCtx.Done():
+		logger.Warn("contact discovery did not stop in time")
 	}
 	return err
 }

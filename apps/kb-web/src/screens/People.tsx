@@ -1,9 +1,10 @@
-// People: actors (people and agents) and teams, with a detail that shows the tasks they carry and
-// wait on, and their timeline of events. The REST contract exposes no team membership yet, so a team's detail
-// shows its timeline only.
+// People: circles (teams) with their members, newly discovered contacts without a circle, and
+// agents; a detail shows the tasks a person carries and waits on, and their timeline of events.
 import { useApi } from "../lib/app";
 import { useDirectory } from "../lib/directory";
+import { groupCircles } from "../lib/circles";
 import { hrefFor } from "../lib/router";
+import type { Actor } from "../lib/schemas";
 import { useQuery } from "../lib/useQuery";
 import { TimelineList } from "./Timeline";
 import {
@@ -22,49 +23,63 @@ import {
 
 export function PeopleScreen(): React.JSX.Element {
   const directory = useDirectory();
-  const link = (id: string): string => hrefFor(`/people/${encodeURIComponent(id)}`);
+  const link = (id: string): string =>
+    hrefFor(`/people/${encodeURIComponent(id)}`);
+  const { circles, unassigned, others } = groupCircles(
+    directory.actors,
+    directory.teams,
+  );
+  const person = (a: Actor): React.JSX.Element => (
+    <li key={a.id}>
+      <a className="kb-card" href={link(a.id)}>
+        <XStack gap="3" alignItems="center" justifyContent="space-between">
+          <Text fontWeight="600" color="text">
+            {a.name}
+          </Text>
+          <Chip tone={a.kind === "person" ? "primary" : "secondary"}>
+            {a.kind}
+          </Chip>
+        </XStack>
+      </a>
+    </li>
+  );
   return (
-    <Page title="People" subtitle="Actors and teams">
+    <Page title="People" subtitle="Circles, new contacts and agents">
       {directory.loading && directory.actors.length === 0 ? <Loading /> : null}
-      <section aria-label="Actors">
-        <YStack gap="3">
-          <H2>Actors</H2>
-          {!directory.loading && directory.actors.length === 0 ? (
-            <Empty>No actors yet.</Empty>
-          ) : null}
-          <ul className="kb-list">
-            {directory.actors.map((a) => (
-              <li key={a.id}>
-                <a className="kb-card" href={link(a.id)}>
-                  <XStack gap="3" alignItems="center" justifyContent="space-between">
-                    <Text fontWeight="600" color="text">
-                      {a.name}
-                    </Text>
-                    <Chip tone={a.kind === "person" ? "primary" : "secondary"}>{a.kind}</Chip>
-                  </XStack>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </YStack>
-      </section>
-      <section aria-label="Teams">
-        <YStack gap="3">
-          <H2>Teams</H2>
-          {!directory.loading && directory.teams.length === 0 ? <Empty>No teams yet.</Empty> : null}
-          <ul className="kb-list">
-            {directory.teams.map((t) => (
-              <li key={t.id}>
-                <a className="kb-card" href={link(t.id)}>
-                  <Text fontWeight="600" color="text">
-                    {t.name}
-                  </Text>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </YStack>
-      </section>
+      {unassigned.length > 0 ? (
+        <section aria-label="Nieuw, zonder cirkel">
+          <YStack gap="3">
+            <H2>Nieuw, zonder cirkel</H2>
+            <Muted>
+              Contacts found in WhatsApp and Signal. Tell Claude which circle
+              they are in.
+            </Muted>
+            <ul className="kb-list">{unassigned.map(person)}</ul>
+          </YStack>
+        </section>
+      ) : null}
+      {circles.map(({ team, people }) => (
+        <section key={team.id} aria-label={`Circle ${team.name}`}>
+          <YStack gap="3">
+            <H2>
+              <a href={link(team.id)}>{team.name}</a>
+            </H2>
+            {people.length === 0 ? <Muted>Nobody yet.</Muted> : null}
+            <ul className="kb-list">{people.map(person)}</ul>
+          </YStack>
+        </section>
+      ))}
+      {!directory.loading && directory.teams.length === 0 ? (
+        <Empty>No circles yet.</Empty>
+      ) : null}
+      {others.length > 0 ? (
+        <section aria-label="Agents and services">
+          <YStack gap="3">
+            <H2>Agents and services</H2>
+            <ul className="kb-list">{others.map(person)}</ul>
+          </YStack>
+        </section>
+      ) : null}
     </Page>
   );
 }
@@ -92,7 +107,9 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
     );
   }
   const carried = (tasks.data ?? []).filter((t) => t.assignee_actor_id === id);
-  const waiting = (tasks.data ?? []).filter((t) => t.waiting_on_actor_id === id);
+  const waiting = (tasks.data ?? []).filter(
+    (t) => t.waiting_on_actor_id === id,
+  );
 
   const taskList = (list: typeof carried, empty: string): React.JSX.Element =>
     list.length === 0 ? (
@@ -119,7 +136,9 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
       subtitle={actor ? `Actor · ${actor.kind}` : "Team"}
     >
       <a href={hrefFor("/people")}>All people</a>
-      {tasks.error ? <ErrorNote message={tasks.error} onRetry={tasks.reload} /> : null}
+      {tasks.error ? (
+        <ErrorNote message={tasks.error} onRetry={tasks.reload} />
+      ) : null}
       {actor ? (
         <>
           <section aria-label="Assigned tasks">
@@ -136,7 +155,21 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
           </section>
         </>
       ) : (
-        <Muted>Team membership is not exposed by the API yet.</Muted>
+        <section aria-label="Members">
+          <YStack gap="3">
+            <H2>Members</H2>
+            {team && team.members.length === 0 ? (
+              <Muted>Nobody yet.</Muted>
+            ) : null}
+            <XStack gap="2" flexWrap="wrap">
+              {(team?.members ?? []).map((m) => (
+                <a key={m} href={hrefFor(`/people/${encodeURIComponent(m)}`)}>
+                  <Chip tone="primary">{directory.actorName(m)}</Chip>
+                </a>
+              ))}
+            </XStack>
+          </YStack>
+        </section>
       )}
       <section aria-label="Person timeline">
         <YStack gap="3">
@@ -149,7 +182,10 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
           ) : events.loading && events.data === undefined ? (
             <Loading />
           ) : (
-            <TimelineList events={events.data ?? []} label="Person timeline events" />
+            <TimelineList
+              events={events.data ?? []}
+              label="Person timeline events"
+            />
           )}
         </YStack>
       </section>

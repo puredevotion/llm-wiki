@@ -36,6 +36,13 @@ type IdentityRepository interface {
 	ListOrganizations(ctx context.Context, limit int) ([]*domain.Organization, error)
 }
 
+// TeamMemberLister is implemented by identity stores that can list who belongs to which team.
+// IdentityService type-asserts it, so stores that cannot (and test doubles) keep working.
+type TeamMemberLister interface {
+	// ListTeamMembers returns memberships ordered by team, then join time, then actor.
+	ListTeamMembers(ctx context.Context, limit int) ([]*domain.TeamMember, error)
+}
+
 type TimelineRepository interface {
 	Save(ctx context.Context, event *domain.Event) error
 	FindByID(ctx context.Context, id string) (*domain.Event, error)

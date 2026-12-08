@@ -29,19 +29,61 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 export function seedFixtures(now: Date): Fixtures {
-  const at = (offsetMs: number): string => new Date(now.getTime() + offsetMs).toISOString();
+  const at = (offsetMs: number): string =>
+    new Date(now.getTime() + offsetMs).toISOString();
   const created = at(-30 * DAY);
 
   const actors: Actor[] = [
-    { id: "actor-ada", kind: "person", name: "Ada Lovelace", metadata: {}, created_at: created },
-    { id: "actor-grace", kind: "person", name: "Grace Hopper", metadata: {}, created_at: created },
-    { id: "actor-claude", kind: "agent", name: "Claude Code", metadata: {}, created_at: created },
+    {
+      id: "actor-ada",
+      kind: "person",
+      name: "Ada Lovelace",
+      metadata: {},
+      created_at: created,
+    },
+    {
+      id: "actor-grace",
+      kind: "person",
+      name: "Grace Hopper",
+      metadata: {},
+      created_at: created,
+    },
+    {
+      id: "actor-claude",
+      kind: "agent",
+      name: "Claude Code",
+      metadata: {},
+      created_at: created,
+    },
+    {
+      id: "actor_tel_31611111111",
+      kind: "person",
+      name: "+31611111111",
+      metadata: {
+        number: "+31611111111",
+        first_seen: at(-2 * HOUR),
+        circle: "",
+      },
+      created_at: at(-2 * HOUR),
+    },
+    {
+      id: "actor_tel_31622222222",
+      kind: "person",
+      name: "Sanne",
+      metadata: {
+        number: "+31622222222",
+        first_seen: at(-5 * HOUR),
+        circle: "",
+      },
+      created_at: at(-5 * HOUR),
+    },
   ];
   const teams: Team[] = [
     {
       id: "team-platform",
       org_id: "org-home",
       name: "Platform",
+      members: ["actor-ada"],
       metadata: {},
       created_at: created,
       updated_at: created,
@@ -69,7 +111,12 @@ export function seedFixtures(now: Date): Fixtures {
       "active",
       "Move services to the new rack and document the network.",
     ),
-    project("proj-wiki", "Knowledge base", "active", "Phase 1.5: web UI, tasks and projects."),
+    project(
+      "proj-wiki",
+      "Knowledge base",
+      "active",
+      "Phase 1.5: web UI, tasks and projects.",
+    ),
     project("proj-garden", "Garden", "paused", "Spring planting plan."),
   ];
 
@@ -116,7 +163,9 @@ export function seedFixtures(now: Date): Fixtures {
       context: "@computer",
       due_at: at(3 * DAY),
     }),
-    task("task-10", "Draft the rack layout", "in_progress", { context: "@desk" }),
+    task("task-10", "Draft the rack layout", "in_progress", {
+      context: "@desk",
+    }),
     task("task-6", "Vendor reply on rack rails", "waiting", {
       project_id: "proj-homelab",
       waiting_on_actor_id: "actor-grace",
@@ -167,7 +216,11 @@ export function seedFixtures(now: Date): Fixtures {
       agent_id: "actor-claude",
       tool: "kb.signal",
       capability: "signal.send",
-      args: { action: "send", recipients: ["+31000000001", "+31000000002"], text: "Dinner at 7?" },
+      args: {
+        action: "send",
+        recipients: ["+31000000001", "+31000000002"],
+        text: "Dinner at 7?",
+      },
       status: "denied",
       created_at: at(-3 * DAY),
       expires_at: at(-2 * DAY),
@@ -258,12 +311,24 @@ export function seedFixtures(now: Date): Fixtures {
     starts_at: at(ahead),
     recorded_at: at(-DAY),
     created_by: "actor-ada",
-    metadata: { project_id: "proj-wiki", actor_ids: ["actor-ada"], session: n, ...extra },
+    metadata: {
+      project_id: "proj-wiki",
+      actor_ids: ["actor-ada"],
+      session: n,
+      ...extra,
+    },
   });
   const sessions: TimelineEvent[] = [
-    session("evt-s2", 2, "Session 2: specs", "Spec quality.\nBring a draft spec.", 14 * DAY, {
-      date_status: "tentative",
-    }),
+    session(
+      "evt-s2",
+      2,
+      "Session 2: specs",
+      "Spec quality.\nBring a draft spec.",
+      14 * DAY,
+      {
+        date_status: "tentative",
+      },
+    ),
     session(
       "evt-s1",
       1,
@@ -298,7 +363,13 @@ function seedConnectors(now: Date): Connector[] {
       updatable: true,
       config: { address: "me@example.com" },
       fields: [
-        { key: "address", label: "Address", type: "text", secret: false, required: true },
+        {
+          key: "address",
+          label: "Address",
+          type: "text",
+          secret: false,
+          required: true,
+        },
         {
           key: "app_password",
           label: "App password",
@@ -319,7 +390,13 @@ function seedConnectors(now: Date): Connector[] {
       updatable: true,
       config: { calendar_id: "primary" },
       fields: [
-        { key: "calendar_id", label: "Calendar ID", type: "text", secret: false, required: true },
+        {
+          key: "calendar_id",
+          label: "Calendar ID",
+          type: "text",
+          secret: false,
+          required: true,
+        },
         {
           key: "service_account_json",
           label: "Service account JSON",
@@ -338,8 +415,20 @@ function seedConnectors(now: Date): Connector[] {
       updatable: true,
       config: { url: "http://homeassistant.local:8123" },
       fields: [
-        { key: "url", label: "URL", type: "text", secret: false, required: true },
-        { key: "token", label: "Long-lived token", type: "password", secret: true, required: true },
+        {
+          key: "url",
+          label: "URL",
+          type: "text",
+          secret: false,
+          required: true,
+        },
+        {
+          key: "token",
+          label: "Long-lived token",
+          type: "password",
+          secret: true,
+          required: true,
+        },
       ],
       configured_secrets: ["token"],
       last_checked_at: checked,
@@ -353,8 +442,20 @@ function seedConnectors(now: Date): Connector[] {
       updatable: true,
       config: {},
       fields: [
-        { key: "token", label: "Access token", type: "password", secret: true, required: true },
-        { key: "notes", label: "Notes", type: "text", secret: false, required: false },
+        {
+          key: "token",
+          label: "Access token",
+          type: "password",
+          secret: true,
+          required: true,
+        },
+        {
+          key: "notes",
+          label: "Notes",
+          type: "text",
+          secret: false,
+          required: false,
+        },
       ],
       configured_secrets: [],
     },

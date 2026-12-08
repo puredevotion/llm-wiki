@@ -50,6 +50,7 @@ func Signal(ctx context.Context, cfg, secrets map[string]string) error {
 type SignalBridge struct {
 	creds CredentialsFunc
 	now   func() time.Time
+	inbox *SignalInbox
 
 	mu    sync.Mutex
 	sends []time.Time
@@ -82,8 +83,36 @@ func (b *SignalBridge) Status(ctx context.Context) (*signal.Status, error) {
 	return c.Status(ctx)
 }
 
-// Receive fetches new messages (consuming them at the bridge).
+// WithInbox makes the bridge hand out the messages the contact poller has already drained
+// instead of reading Signal itself: Signal deletes what it returns, so only one reader may
+// touch the bridge, and with an inbox that reader is the poller (see Drain).
+func (b *SignalBridge) WithInbox(in *SignalInbox) *SignalBridge {
+	b.inbox = in
+	return b
+}
+
+// Receive returns new messages and consumes them. With an inbox they come from it; without,
+// straight from the bridge (consuming them there).
 func (b *SignalBridge) Receive(ctx context.Context, limit, waitSeconds int) ([]signal.Message, error) {
+	c, err := b.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b.inbox != nil {
+		// The same bounds the bridge client applies, so a reader cannot flood its context.
+		if limit <= 0 {
+			limit = 20
+		}
+		if limit > 100 {
+			limit = 100
+		}
+		return b.inbox.Pop(ctx, limit, waitSeconds), nil
+	}
+	return c.Receive(ctx, limit, waitSeconds)
+}
+
+// Drain reads the bridge directly (consuming at the bridge). Only the contact poller calls it.
+func (b *SignalBridge) Drain(ctx context.Context, limit, waitSeconds int) ([]signal.Message, error) {
 	c, err := b.client(ctx)
 	if err != nil {
 		return nil, err

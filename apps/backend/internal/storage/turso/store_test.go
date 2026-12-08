@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/repositories"
 )
 
 func setupTestDB(t *testing.T) (*Store, func()) {
@@ -408,6 +409,24 @@ func TestIdentityRepo(t *testing.T) {
 		member := &domain.TeamMember{TeamID: "t1", ActorID: "a1", Role: "lead", CreatedAt: time.Now()}
 		if err := repo.AddTeamMember(ctx, member); err != nil {
 			t.Fatalf("failed to add member: %v", err)
+		}
+	})
+
+	t.Run("List team members", func(t *testing.T) {
+		store.Actors().Save(ctx, &domain.Actor{ID: "a2", DisplayName: "Bob", Kind: "person"})
+		if err := repo.AddTeamMember(ctx, &domain.TeamMember{TeamID: "t1", ActorID: "a2", Role: "member", CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		lister, ok := repo.(repositories.TeamMemberLister)
+		if !ok {
+			t.Fatal("the identity repository must list team members")
+		}
+		got, err := lister.ListTeamMembers(ctx, 100)
+		if err != nil || len(got) != 2 || got[0].TeamID != "t1" || got[0].ActorID != "a1" || got[0].Role != "lead" || got[1].ActorID != "a2" {
+			t.Fatalf("members: %+v %v", got, err)
+		}
+		if one, _ := lister.ListTeamMembers(ctx, 1); len(one) != 1 {
+			t.Fatalf("limit: %+v", one)
 		}
 	})
 }
