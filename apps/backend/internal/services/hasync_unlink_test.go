@@ -352,3 +352,57 @@ func TestUnlinkAndAdoptFailuresAreReported(t *testing.T) {
 		t.Fatalf("event adopt failure: %+v", rep)
 	}
 }
+
+// Re-flagging an event whose old Home Assistant event is outside the listed window creates a new
+// one, but keeps the unlink row: the old event is never imported as a duplicate once it comes back
+// into the window.
+func TestRelinkOutsideWindowKeepsTheUnlinkRow(t *testing.T) {
+	e := newSyncEnv(t)
+	e.event(t, "evt1", "Vet", syncT0.Add(48*time.Hour), flagged())
+	e.run(t)
+	ev := e.getEvent(t, "evt1")
+	ev.Metadata = map[string]any{}
+	_ = e.st.Timeline().Save(context.Background(), ev)
+	e.run(t)
+	far := syncT0.Add(400 * 24 * time.Hour)
+	e.ha.cal[cal][0].Start = homeassistant.CalendarTime{DateTime: far.In(e.ha.loc).Format(time.RFC3339)}
+	e.ha.cal[cal][0].End = homeassistant.CalendarTime{DateTime: far.Add(time.Hour).In(e.ha.loc).Format(time.RFC3339)}
+	ev = e.getEvent(t, "evt1")
+	ev.Metadata = flagged()
+	_ = e.st.Timeline().Save(context.Background(), ev)
+	e.run(t)
+	if rows, _ := e.st.HASync().ListUnlinked(context.Background(), domain.HASyncEvent); len(rows) != 1 {
+		t.Fatalf("unlink row of the unused old event must stay: %d", len(rows))
+	}
+	e.now = syncT0.Add(60 * 24 * time.Hour)
+	e.run(t)
+	if all, _ := e.st.Timeline().Fetch(context.Background(), nil, nil, 100); len(all) != 1 {
+		t.Fatalf("old HA event imported as a duplicate: %d events", len(all))
+	}
+}
+
+// Re-flagging an open task never reopens the old item the owner completed in Home Assistant while
+// the task was unlinked: a fresh item is created and the completed one is left alone (and never
+// imported).
+func TestRelinkNeverReopensACompletedItem(t *testing.T) {
+	e := newSyncEnv(t)
+	tk := e.task(t, NewTask{Title: "Bins", HAList: list})
+	e.run(t)
+	_, _ = e.tasks.Update(context.Background(), tk.ID, TaskPatch{HAList: ptr("")})
+	e.run(t)
+	e.ha.setTodo(list, "u1", func(it *homeassistant.TodoItem) { it.Status = homeassistant.TodoCompleted })
+	_, _ = e.tasks.Update(context.Background(), tk.ID, TaskPatch{HAList: ptr(list)})
+	e.run(t)
+	for _, it := range e.ha.todos[list] {
+		if it.UID == "u1" && it.Status != homeassistant.TodoCompleted {
+			t.Fatalf("completed item reopened: %+v", it)
+		}
+	}
+	if sn := e.snap(t, domain.HASyncTask, tk.ID); sn == nil || sn.HAUID == "u1" {
+		t.Fatalf("mapping: %+v", sn)
+	}
+	assertCounts(t, e.run(t), map[string]int{})
+	if n := e.taskCount(t); n != 1 {
+		t.Fatalf("tasks: %d", n)
+	}
+}

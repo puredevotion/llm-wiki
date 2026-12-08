@@ -258,6 +258,9 @@ func (s *HASyncService) syncCalendarEntity(ctx context.Context, c HAClient, enti
 		uid, relinked := relink[e.ID]
 		if relinked {
 			ev, haOK = haByUID[uid]
+			// Only a relink that really uses the old event may forget its unlink row: one outside
+			// the window (or now recurring) must stay marked, or it is imported later.
+			relinked = haOK
 		}
 		if !haOK {
 			allDay := metaBool(e, "all_day")

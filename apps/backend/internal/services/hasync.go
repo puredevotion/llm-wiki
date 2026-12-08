@@ -697,6 +697,11 @@ func (s *HASyncService) syncTodoList(ctx context.Context, c HAClient, entity str
 		var it homeassistant.TodoItem
 		haOK := false
 		uid, relinked := relink[t.ID]
+		if relinked && haByUID[uid].Status == homeassistant.TodoCompleted && t.Status != domain.TaskDone {
+			// Completed there while unlinked: never reopen it for an open task. It stays unlinked
+			// (never imported) and the task gets a fresh item.
+			relinked = false
+		}
 		if relinked {
 			it, haOK = haByUID[uid], true
 		} else {
