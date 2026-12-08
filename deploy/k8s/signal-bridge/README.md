@@ -28,7 +28,9 @@ hour and every send needs human approval), and expect to re-link occasionally.
 
 ## Deploy
 
-1. Apply `pvc.yaml`, `deployment.yaml`, `service.yaml`, `networkpolicy.yaml` in the kbase namespace.
+1. `kubectl apply -k deploy/k8s/signal-bridge` (the kustomization pins `namespace: kbase`; the
+   manifests carry no namespace, so a plain `apply -f` lands in the current one, where the
+   NetworkPolicy selector matches nothing).
    Check that the NetworkPolicy ingress selector (`app.kubernetes.io/name: kbase`) matches the backend pod.
 2. Check: `kubectl exec deploy/kbase -- wget -qO- http://signal-bridge:8080/v1/about`.
 
@@ -50,9 +52,12 @@ hour and every send needs human approval), and expect to re-link occasionally.
 
 - Auth: human principal with `admin.connectors:manage` (Bearer). Machine agents get 403.
 - 200: `image/png` body, headers `Cache-Control: no-store`, `Pragma: no-cache`. Use it as an
-  `<img>` source via a fetch with the Authorization header (blob URL); never cache or persist it.
+  `<img>` source via a fetch with the Authorization header, shown as a `data:` URL (the CSP allows
+  `img-src data:`, not `blob:`); never cache or persist it.
 - 400: stored settings invalid (check the Bridge URL and number).
-- 409: Signal connector not configured (save the Bridge URL and number first).
+- 409: Signal connector not configured (save the Bridge URL and number first), or its stored
+  secrets cannot be decrypted with the current `KBASE_SECRET_KEY` (remove the account and add it
+  again).
 - 503: a stored secret cannot be read because `KBASE_SECRET_KEY` is not set.
 - 502: bridge unreachable, or the account is already linked (the bridge returns no QR then).
 - 401/403: not logged in / not a human.
