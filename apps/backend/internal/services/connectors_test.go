@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -46,6 +47,18 @@ func (m *memConnectors) Save(_ context.Context, c *domain.Connector) error {
 	cp := *c
 	m.rows[c.Kind] = &cp
 	return nil
+}
+func (m *memConnectors) RecordCheck(_ context.Context, exp *domain.Connector, status, lastError string, at time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.rows[exp.Kind]
+	if !ok || !sameSettings(c, exp) {
+		return false, nil
+	}
+	cp := *c
+	cp.Status, cp.LastError, cp.LastCheckedAt = status, lastError, &at
+	m.rows[exp.Kind] = &cp
+	return true, nil
 }
 func (m *memConnectors) Delete(_ context.Context, k string) error {
 	m.mu.Lock()
@@ -350,4 +363,59 @@ func TestTestDoesNotMarkSettingsSavedDuringTheCheck(t *testing.T) {
 	if v.Config["api_url"] != "http://other:8080" || v.Status != "configured" {
 		t.Fatalf("untested settings marked: %+v", v)
 	}
+}
+
+// saveDuringReread runs a PUT the moment Test re-reads the row and hands Test the stale copy: the
+// window between that read and a full-row save.
+type saveDuringReread struct {
+	*memConnectors
+	gets  int
+	atGet int
+	put   func()
+	ran   bool
+}
+
+func (r *saveDuringReread) Get(ctx context.Context, k string) (*domain.Connector, error) {
+	r.gets++
+	row, err := r.memConnectors.Get(ctx, k)
+	if r.gets == r.atGet && r.put != nil {
+		r.put()
+		r.ran = true
+	}
+	return row, err
+}
+
+// Test records only the check result, as one compare-and-set: a PUT that lands between any read in
+// Test and the write is never reverted.
+func TestTestNeverRevertsASaveThatLandsBeforeTheWrite(t *testing.T) {
+	for at := 1; at <= 4; at++ {
+		s, mem := newConnSvc(t, true)
+		ctx := context.Background()
+		if _, err := s.Set(ctx, "signal", map[string]string{"api_url": "http://signal:8080", "number": "+31612345678"}); err != nil {
+			t.Fatal(err)
+		}
+		wrap := &saveDuringReread{memConnectors: mem, atGet: at}
+		s.repo = wrap
+		wrap.put = func() {
+			if _, err := s.Set(ctx, "signal", map[string]string{"api_url": "http://other:8080"}); err != nil {
+				t.Error(err)
+			}
+		}
+		s.SetTester("signal", func(context.Context, map[string]string, map[string]string) error { return nil })
+		if _, _, err := s.Test(ctx, "signal"); err != nil {
+			t.Fatal(err)
+		}
+		wrap.put = nil
+		if !wrap.ran {
+			continue // Test read the row fewer times
+		}
+		if v := view(t, s, "signal"); v.Config["api_url"] != "http://other:8080" {
+			t.Fatalf("get %d: a PUT that succeeded was reverted by Test: %v", at, v.Config)
+		}
+	}
+}
+
+// sameSettings reports whether two stored rows hold the same settings (config and sealed secrets).
+func sameSettings(a, b *domain.Connector) bool {
+	return a != nil && b != nil && a.UpdatedAt.Equal(b.UpdatedAt) && maps.Equal(a.Config, b.Config) && bytes.Equal(a.SecretsSealed, b.SecretsSealed)
 }

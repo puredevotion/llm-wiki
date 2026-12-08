@@ -56,3 +56,37 @@ func TestConnectorRepo(t *testing.T) {
 		t.Error("still there after delete")
 	}
 }
+
+// RecordCheck writes the check result only while the settings are the ones checked.
+func TestConnectorRecordCheck(t *testing.T) {
+	r := setupAgentDB(t).Connectors()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	c := &domain.Connector{Kind: "signal", Config: map[string]string{"api_url": "http://a"}, SecretsSealed: []byte{1}, Status: "configured", UpdatedAt: now}
+	if err := r.Save(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	checked := now.Add(time.Minute)
+	if ok, err := r.RecordCheck(ctx, c, "ok", "", checked); err != nil || !ok {
+		t.Fatalf("record: %v %v", ok, err)
+	}
+	got, _ := r.Get(ctx, "signal")
+	if got.Status != "ok" || got.LastCheckedAt == nil || !got.LastCheckedAt.Equal(checked) || got.Config["api_url"] != "http://a" {
+		t.Fatalf("after record: %+v", got)
+	}
+	// Settings changed (same updated_at): no write.
+	changed := *c
+	changed.Config = map[string]string{"api_url": "http://b"}
+	if err := r.Save(ctx, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.RecordCheck(ctx, c, "error", "boom", checked); err != nil || ok {
+		t.Fatalf("stale record must not write: %v %v", ok, err)
+	}
+	if got, _ := r.Get(ctx, "signal"); got.Status != "configured" || got.Config["api_url"] != "http://b" {
+		t.Fatalf("stale record wrote: %+v", got)
+	}
+	if ok, _ := r.RecordCheck(ctx, &domain.Connector{Kind: "nope"}, "ok", "", checked); ok {
+		t.Fatal("missing row recorded")
+	}
+}

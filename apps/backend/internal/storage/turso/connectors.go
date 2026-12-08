@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"llm-wiki/apps/backend/internal/domain"
 	"llm-wiki/apps/backend/internal/repositories"
@@ -76,6 +77,24 @@ ON CONFLICT(kind) DO UPDATE SET config_json = excluded.config_json, secrets_enc 
   status = excluded.status, last_checked_at = excluded.last_checked_at, last_error = excluded.last_error, updated_at = excluded.updated_at`,
 		c.Kind, string(cfg), c.SecretsSealed, c.Status, checked, c.LastError, fmtTS(c.UpdatedAt))
 	return err
+}
+
+func (r *connectorRepo) RecordCheck(ctx context.Context, expected *domain.Connector, status, lastError string, checkedAt time.Time) (bool, error) {
+	cfg, err := json.Marshal(expected.Config)
+	if err != nil {
+		return false, err
+	}
+	if expected.Config == nil {
+		cfg = []byte("{}")
+	}
+	res, err := r.q(ctx).ExecContext(ctx, `UPDATE connectors SET status = ?, last_error = ?, last_checked_at = ?
+WHERE kind = ? AND updated_at = ? AND config_json = ? AND secrets_enc IS ?`,
+		status, lastError, fmtTS(checkedAt), expected.Kind, fmtTS(expected.UpdatedAt), string(cfg), expected.SecretsSealed)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 func (r *connectorRepo) Delete(ctx context.Context, kind string) error {

@@ -1,12 +1,10 @@
 package services
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"regexp"
 	"sort"
@@ -436,21 +434,16 @@ func (s *ConnectorService) Test(ctx context.Context, kind string) (bool, string,
 	if !ok {
 		msg = scrub(checkErr.Error(), secrets)
 	}
-	if row, _ := s.repo.Get(ctx, kind); row != nil && sameSettings(before, row) {
-		row.LastCheckedAt = &now
-		if ok {
-			row.Status, row.LastError = "ok", ""
-		} else {
-			row.Status, row.LastError = "error", msg
-		}
-		if err := s.repo.Save(ctx, row); err != nil {
+	status, lastError := "ok", ""
+	if !ok {
+		status, lastError = "error", msg
+	}
+	// One compare-and-set on the settings that were checked: settings saved meanwhile are neither
+	// marked nor reverted.
+	if before != nil {
+		if _, err := s.repo.RecordCheck(ctx, before, status, lastError, now); err != nil {
 			return ok, msg, err
 		}
 	}
 	return ok, msg, nil
-}
-
-// sameSettings reports whether two stored rows hold the same settings (config and sealed secrets).
-func sameSettings(a, b *domain.Connector) bool {
-	return a != nil && b != nil && a.UpdatedAt.Equal(b.UpdatedAt) && maps.Equal(a.Config, b.Config) && bytes.Equal(a.SecretsSealed, b.SecretsSealed)
 }
