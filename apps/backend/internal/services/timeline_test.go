@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"llm-wiki/apps/backend/internal/domain"
+	"llm-wiki/apps/backend/internal/storage/memory"
 )
 
 type mockTimelineRepo struct {
@@ -212,4 +214,58 @@ func TestUnrelateEvent(t *testing.T) {
 			t.Fatalf("err = %v, want a 'not supported' error", err)
 		}
 	})
+}
+
+func TestRelateEventLinksProjectAndActor(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	day := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	if err := store.Projects().Save(ctx, &domain.Project{ID: "proj_t", Name: "Traineeship", Status: domain.ProjectActive, CreatedAt: day, UpdatedAt: day}); err != nil {
+		t.Fatal(err)
+	}
+	g := &mockGraphRepo{nodes: map[string]string{}}
+	svc := NewTimelineService(store.Timeline(), deletingGraph{g}, &mockOpRepo{ops: map[string]*domain.Operation{}}).WithEventLinks(store.EventLinks())
+	e := &domain.Event{ID: "evt_s1", Kind: domain.EventMeeting, Title: "Sessie 1", StartsAt: &day}
+	if err := svc.RecordEvent(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ { // idempotent
+		if err := svc.RelateEvent(ctx, "evt_s1", "proj_t", "project", "HAPPENED_DURING"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.RelateEvent(ctx, "evt_s1", "act_ann", "Person", "INVOLVES"); err != nil {
+		t.Fatal(err)
+	}
+	pe, _ := store.EventLinks().ProjectEvents(ctx, "proj_t", 10)
+	if len(pe) != 1 || pe[0].EventID != "evt_s1" || !pe[0].OccurredAt.Equal(day) {
+		t.Fatalf("project links: %+v", pe)
+	}
+	if ae, _ := store.EventLinks().ActorEvents(ctx, "act_ann", 10); len(ae) != 1 {
+		t.Fatalf("actor links: %+v", ae)
+	}
+
+	if err := svc.RelateEvent(ctx, "evt_s1", "proj_nope", "Project", "HAPPENED_DURING"); !errors.Is(err, domain.ErrInvalidReference) {
+		t.Fatalf("unknown project: %v", err)
+	}
+	if err := svc.RelateEvent(ctx, "evt_nope", "proj_t", "Project", "HAPPENED_DURING"); !errors.Is(err, domain.ErrInvalidReference) {
+		t.Fatalf("unknown event: %v", err)
+	}
+	if err := svc.RelateEvent(ctx, "evt_s1", "zet_1", "Zettel", "MENTIONED_IN"); err != nil {
+		t.Fatalf("other targets stay graph-only: %v", err)
+	}
+
+	if err := svc.UnrelateEvent(ctx, "evt_s1", "proj_t", "Project", "HAPPENED_DURING"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UnrelateEvent(ctx, "evt_s1", "act_ann", "Person", "INVOLVES"); err != nil {
+		t.Fatal(err)
+	}
+	if pe, _ := store.EventLinks().ProjectEvents(ctx, "proj_t", 10); len(pe) != 0 {
+		t.Fatalf("project link remains: %+v", pe)
+	}
+	if ae, _ := store.EventLinks().ActorEvents(ctx, "act_ann", 10); len(ae) != 0 {
+		t.Fatalf("actor link remains: %+v", ae)
+	}
 }
