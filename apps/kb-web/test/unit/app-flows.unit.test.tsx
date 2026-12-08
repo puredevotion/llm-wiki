@@ -154,13 +154,13 @@ describe("overview", () => {
 });
 
 describe("tasks screen", () => {
-  it("shows the GTD board with the five columns and the seeded cards", async () => {
+  it("shows the GTD board with the six columns and the seeded cards", async () => {
     renderApp({ hash: "#/tasks" });
     expect(await screen.findByText("Write the VLAN plan")).toBeInTheDocument();
-    for (const name of ["Inbox", "Next", "Waiting", "Someday", "Done"]) {
+    for (const name of ["Inbox", "To do", "In progress", "Waiting", "Someday", "Done"]) {
       expect(screen.getByRole("region", { name: `${name} column` })).toBeInTheDocument();
     }
-    const next = screen.getByRole("region", { name: "Next column" });
+    const next = screen.getByRole("region", { name: "To do column" });
     expect(within(next).getAllByRole("listitem")).toHaveLength(3);
     expect(within(next).getByText("Overdue · ", { exact: false })).toBeInTheDocument();
   });
@@ -183,10 +183,12 @@ describe("tasks screen", () => {
     card.focus();
     await user().keyboard("{Alt>}{ArrowRight}{/Alt}");
     await waitFor(() =>
-      expect(view.backend.fixtures().tasks.find((t) => t.id === "task-3")?.status).toBe("waiting"),
+      expect(view.backend.fixtures().tasks.find((t) => t.id === "task-3")?.status).toBe(
+        "in_progress",
+      ),
     );
     expect(
-      within(screen.getByRole("region", { name: "Waiting column" })).getByText(
+      within(screen.getByRole("region", { name: "In progress column" })).getByText(
         "Write the VLAN plan",
       ),
     ).toBeInTheDocument();
@@ -197,7 +199,7 @@ describe("tasks screen", () => {
     await waitFor(() => {
       const waiting = view.backend
         .fixtures()
-        .tasks.filter((t) => t.status === "waiting")
+        .tasks.filter((t) => t.status === "in_progress")
         .toSorted((a, b) => a.position - b.position);
       expect(waiting[0]?.id).toBe("task-3");
     });
@@ -231,7 +233,7 @@ describe("tasks screen", () => {
   it("switches to the list view and filters by project, person, context and due", async () => {
     renderApp({ hash: "#/tasks?view=list" });
     const list = await screen.findByRole("list", { name: "Tasks" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(9);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
 
     await user().selectOptions(screen.getByLabelText("Project"), "proj-homelab");
     await waitFor(() =>
@@ -252,7 +254,7 @@ describe("tasks screen", () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole("list", { name: "Tasks" })).getAllByRole("listitem"),
-      ).toHaveLength(9),
+      ).toHaveLength(10),
     );
 
     await user().selectOptions(screen.getByLabelText("Context"), "@errands");
@@ -268,9 +270,9 @@ describe("tasks screen", () => {
         within(screen.getByRole("list", { name: "Tasks" })).getAllByRole("listitem"),
       ).toHaveLength(1),
     );
-    expect(screen.getByText("1 of 9 tasks")).toBeInTheDocument();
+    expect(screen.getByText("1 of 10 tasks")).toBeInTheDocument();
     await user().selectOptions(screen.getByLabelText("Due"), "any");
-    await waitFor(() => expect(screen.getByText("9 of 9 tasks")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("10 of 10 tasks")).toBeInTheDocument());
   });
 
   it("shows an empty message when the filters match nothing, and toggles views", async () => {
@@ -295,7 +297,7 @@ describe("tasks screen", () => {
     ).toBe(true);
     // Blank input is ignored.
     await user().click(screen.getByRole("button", { name: "Add" }));
-    expect(view.backend.fixtures().tasks).toHaveLength(10);
+    expect(view.backend.fixtures().tasks).toHaveLength(11);
   });
 
   it("reports a failed load and a failed create", async () => {

@@ -85,6 +85,7 @@ export function Chip({
 const STATUS_TONE: Record<TaskStatus, Tone> = {
   inbox: "warning",
   next: "primary",
+  in_progress: "success",
   waiting: "secondary",
   someday: "muted",
   done: "success",

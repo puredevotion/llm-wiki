@@ -48,7 +48,7 @@ from the proef/druif palette.
 1. **Overview**: counts and what needs attention (pending approvals, overdue
    and due-today tasks, inbox).
 2. **Tasks**: list view and GTD board, switchable, same data.
-   GTD columns: Inbox, Next, Waiting, Someday, Done. Drag between columns
+   GTD columns: Inbox, To do (`next`), In progress, Waiting, Someday, Done. Drag between columns
    (`@use-gesture/react`), keyboard accessible alternative. Filters by
    project, person, context and due date.
 3. **Projects**: list and detail (tasks, people, timeline events, notes).
@@ -70,7 +70,7 @@ Tasks and projects were not first-class entities (timeline events have
 `OverviewService`):
 
 - `project` (id, name, status active|paused|done, description, metadata)
-- `task` (id, title, notes, status inbox|next|waiting|someday|done,
+- `task` (id, title, notes, status inbox|next|in_progress|waiting|someday|done,
   project_id?, assignee_actor_id?, waiting_on_actor_id?, context?,
   due_at?, scheduled_at?, completed_at?, position for ordering)
 - Optional references are stored as NULL (never an empty string) so the
@@ -104,7 +104,7 @@ audit like every `/api/v1/*` route:
 | `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks/{id}/move` | `kb.tasks:write` |
 | `GET /api/v1/overview` | `kb.tasks:read` |
 
-`/api/v1/overview` returns `{counts:{inbox,next,waiting,someday,done,projects,
+`/api/v1/overview` returns `{counts:{inbox,next,in_progress,waiting,someday,done,projects,
 people}, pending_approvals, overdue_tasks, due_today, inbox_count}`. Day
 boundaries are UTC: overdue means due before today, due today means due within
 today; `people` counts actors of kind `person`; `pending_approvals` comes from

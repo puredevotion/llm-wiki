@@ -57,7 +57,7 @@ describe("useTasks", () => {
 
   it("loads, updates and reports an update failure", async () => {
     const { h, result } = setup();
-    await waitFor(() => expect(result.current.tasks).toHaveLength(9));
+    await waitFor(() => expect(result.current.tasks).toHaveLength(10));
     await act(() => result.current.update("task-1", { notes: "edited" }));
     expect(result.current.tasks.find((t) => t.id === "task-1")?.notes).toBe("edited");
 
@@ -70,7 +70,7 @@ describe("useTasks", () => {
 
   it("reports a move of an unknown task and ignores a no-op move", async () => {
     const { h, result } = setup();
-    await waitFor(() => expect(result.current.tasks).toHaveLength(9));
+    await waitFor(() => expect(result.current.tasks).toHaveLength(10));
     await act(() => result.current.move("ghost", "next", 0));
     expect(result.current.error).toMatch(/unknown task/);
     const before = h.backend.fixtures().activity.length;

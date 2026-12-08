@@ -9,7 +9,16 @@ import { z } from "zod";
 
 const time = z.iso.datetime({ offset: true });
 
-export const TASK_STATUSES = ["inbox", "next", "waiting", "someday", "done"] as const;
+// `next` is stored as such and shown as "To do". Board order: Inbox, To do, In progress, Waiting,
+// Someday, Done.
+export const TASK_STATUSES = [
+  "inbox",
+  "next",
+  "in_progress",
+  "waiting",
+  "someday",
+  "done",
+] as const;
 export const taskStatusSchema = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
@@ -80,6 +89,7 @@ export const overviewSchema = z.object({
   counts: z.object({
     inbox: count,
     next: count,
+    in_progress: count.default(0),
     waiting: count,
     someday: count,
     done: count,

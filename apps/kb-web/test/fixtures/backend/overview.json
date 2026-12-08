@@ -2,6 +2,7 @@
   "counts": {
     "inbox": 1,
     "next": 0,
+    "in_progress": 0,
     "waiting": 1,
     "someday": 0,
     "done": 0,

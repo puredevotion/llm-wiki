@@ -22,7 +22,14 @@ describe("groupByStatus", () => {
       makeTask({ id: "c", status: "done", position: 1 }),
     ];
     const groups = groupByStatus(tasks);
-    expect(Object.keys(groups)).toEqual(["inbox", "next", "waiting", "someday", "done"]);
+    expect(Object.keys(groups)).toEqual([
+      "inbox",
+      "next",
+      "in_progress",
+      "waiting",
+      "someday",
+      "done",
+    ]);
     expect(groups.next.map((t) => t.id)).toEqual(["b", "a"]);
     expect(groups.inbox).toEqual([]);
   });
@@ -89,6 +96,8 @@ describe("applyMove", () => {
 describe("neighbourStatus (keyboard move)", () => {
   it("steps right and left through the columns", () => {
     expect(neighbourStatus("inbox", 1)).toBe("next");
+    expect(neighbourStatus("next", 1)).toBe("in_progress");
+    expect(neighbourStatus("in_progress", 1)).toBe("waiting");
     expect(neighbourStatus("done", -1)).toBe("someday");
   });
   it("stops at the ends", () => {

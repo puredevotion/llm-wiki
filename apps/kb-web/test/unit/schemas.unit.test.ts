@@ -76,13 +76,33 @@ describe("projectSchema", () => {
 describe("overviewSchema", () => {
   it("accepts the contract shape", () => {
     const o = overviewSchema.parse({
-      counts: { inbox: 1, next: 2, waiting: 3, someday: 4, done: 5, projects: 6, people: 7 },
+      counts: {
+        inbox: 1,
+        next: 2,
+        in_progress: 8,
+        waiting: 3,
+        someday: 4,
+        done: 5,
+        projects: 6,
+        people: 7,
+      },
       pending_approvals: 1,
       overdue_tasks: 2,
       due_today: 3,
       inbox_count: 1,
     });
     expect(o.counts.people).toBe(7);
+    expect(o.counts.in_progress).toBe(8);
+  });
+  it("reads an older backend without in_progress as zero", () => {
+    const o = overviewSchema.parse({
+      counts: { inbox: 1, next: 2, waiting: 3, someday: 4, done: 5, projects: 6, people: 7 },
+      pending_approvals: 0,
+      overdue_tasks: 0,
+      due_today: 0,
+      inbox_count: 1,
+    });
+    expect(o.counts.in_progress).toBe(0);
   });
   it("rejects negative or missing counts", () => {
     expect(overviewSchema.safeParse({ counts: {}, pending_approvals: 0 }).success).toBe(false);

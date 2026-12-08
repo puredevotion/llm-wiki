@@ -116,6 +116,7 @@ export function seedFixtures(now: Date): Fixtures {
       context: "@computer",
       due_at: at(3 * DAY),
     }),
+    task("task-10", "Draft the rack layout", "in_progress", { context: "@desk" }),
     task("task-6", "Vendor reply on rack rails", "waiting", {
       project_id: "proj-homelab",
       waiting_on_actor_id: "actor-grace",

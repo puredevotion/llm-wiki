@@ -7,7 +7,8 @@ export type Columns = Record<TaskStatus, Task[]>;
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   inbox: "Inbox",
-  next: "Next",
+  next: "To do",
+  in_progress: "In progress",
   waiting: "Waiting",
   someday: "Someday",
   done: "Done",
@@ -15,7 +16,14 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 
 /** Tasks per status, each column ordered by position (ties by creation time). */
 export function groupByStatus(tasks: readonly Task[]): Columns {
-  const columns: Columns = { inbox: [], next: [], waiting: [], someday: [], done: [] };
+  const columns: Columns = {
+    inbox: [],
+    next: [],
+    in_progress: [],
+    waiting: [],
+    someday: [],
+    done: [],
+  };
   for (const task of tasks) columns[task.status].push(task);
   for (const status of TASK_STATUSES) {
     columns[status].sort(

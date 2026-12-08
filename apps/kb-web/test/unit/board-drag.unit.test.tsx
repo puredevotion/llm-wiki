@@ -19,9 +19,10 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
 const COLUMN_X: Record<string, number> = {
   inbox: 0,
   next: 300,
-  waiting: 600,
-  someday: 900,
-  done: 1200,
+  in_progress: 600,
+  waiting: 900,
+  someday: 1200,
+  done: 1500,
 };
 
 /** jsdom has no layout: give each column and card a box so the drop maths has something to read. */
@@ -60,10 +61,10 @@ describe("dragging a card by its handle", () => {
       buttons: 1,
     });
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 200, clientY: 120, buttons: 1 });
-    // Over the Next column, between its first (y 100-180) and second (200-280) card.
+    // Over the To do column, between its first (y 100-180) and second (200-280) card.
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400, clientY: 195, buttons: 1 });
     await waitFor(() =>
-      expect(screen.getByRole("region", { name: "Next column" })).toHaveAttribute(
+      expect(screen.getByRole("region", { name: "To do column" })).toHaveAttribute(
         "data-over",
         "true",
       ),
@@ -79,7 +80,7 @@ describe("dragging a card by its handle", () => {
       .toSorted((a, b) => a.position - b.position);
     expect(next.map((t) => t.id)).toEqual(["task-3", "task-1", "task-4", "task-5"]);
     expect(await screen.findByRole("status", { hidden: true })).toHaveTextContent(
-      "Moved Triage inbox notes from the weekend to Next",
+      "Moved Triage inbox notes from the weekend to To do",
     );
     restore();
   });

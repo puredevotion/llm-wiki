@@ -28,6 +28,7 @@ describe("api client against the mock backend", () => {
     expect(o.counts).toMatchObject({
       inbox: 2,
       next: 3,
+      in_progress: 1,
       waiting: 1,
       someday: 2,
       done: 1,
