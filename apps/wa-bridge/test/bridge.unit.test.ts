@@ -260,8 +260,25 @@ describe("Bridge messages", () => {
   it("keeps the edit marker of an edited message", async () => {
     const { sock, bridge } = setup({ buffer: 10 });
     await bridge.start();
+    sock.events.onMessage(msg({ id: "o", text: "meet at 4" }));
     sock.events.onMessage(msg({ id: "n", text: "meet at 5", editOf: "o" }));
-    expect(bridge.messages({})[0]).toMatchObject({ id: "n", text: "meet at 5", edit_of: "o" });
+    expect(bridge.messages({})[1]).toMatchObject({ id: "n", text: "meet at 5", edit_of: "o" });
+  });
+
+  it("drops the edit marker unless the original is from the same sender in the same chat", async () => {
+    const group = "120363000000000000@g.us";
+    const { sock, bridge } = setup({ buffer: 10 });
+    await bridge.start();
+    sock.events.onMessage(msg({ id: "alice", chat: group, sender: "31611111111@s.whatsapp.net", text: "meet at 4" }));
+    // Another member names Alice's message: WhatsApp would reject that edit, so it is a plain message.
+    sock.events.onMessage(msg({ id: "forged", chat: group, sender: "31699999999@s.whatsapp.net", text: "cancelled", editOf: "alice" }));
+    // Same sender, other chat.
+    sock.events.onMessage(msg({ id: "other", sender: "31611111111@s.whatsapp.net", text: "x", editOf: "alice" }));
+    // Original not buffered: cannot be checked.
+    sock.events.onMessage(msg({ id: "unknown", text: "y", editOf: "gone" }));
+    for (const m of bridge.messages({}).slice(1)) {
+      expect(m.edit_of).toBeUndefined();
+    }
   });
 
   it("rejects a chat filter that is not a number or JID", async () => {

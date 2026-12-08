@@ -294,6 +294,19 @@ export class Bridge {
     return this.lastReceivedMs;
   }
 
+  /**
+   * An edit is credited to its original only when that original is buffered and came from the
+   * same sender in the same chat: anyone in a group can name another member's message id, and
+   * WhatsApp clients reject such edits. Otherwise it stays a plain message.
+   */
+  private validEdit(m: InboundMessage): boolean {
+    if (!m.editOf) {
+      return false;
+    }
+    const original = this.buffer.find((b) => b.id === m.editOf);
+    return original !== undefined && original.chat === m.chat && original.sender === m.sender;
+  }
+
   private addMessage(m: InboundMessage): void {
     if (this.seen.has(m.id)) {
       return;
@@ -306,7 +319,7 @@ export class Bridge {
       time: new Date(m.timestamp * 1000).toISOString(),
       received: new Date(this.nextReceivedMs()).toISOString(),
       text: m.text,
-      ...(m.editOf ? { edit_of: m.editOf } : {}),
+      ...(this.validEdit(m) ? { edit_of: m.editOf } : {}),
     });
     while (this.buffer.length > this.opts.bufferSize) {
       const dropped = this.buffer.shift();
