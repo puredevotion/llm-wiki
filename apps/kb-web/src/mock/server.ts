@@ -298,6 +298,15 @@ export function createMockBackend(
     if (action === "test") {
       if (m !== "POST") return fail(405, "method not allowed");
       const ok = c.status !== "not_configured" && c.status !== "unavailable";
+      if (ok) {
+        // As the server: a check on a configured account stores its result.
+        replaceConnector({
+          ...c,
+          status: "ok",
+          last_checked_at: new Date().toISOString(),
+          last_error: undefined,
+        });
+      }
       return json({ ok, message: ok ? "Connection works." : "Not configured." });
     }
     if (m !== "PUT" && m !== "DELETE") return fail(405, "method not allowed");

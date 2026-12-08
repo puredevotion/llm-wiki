@@ -193,7 +193,12 @@ export function ConnectorCard({
                   type="button"
                   className="kb-btn"
                   disabled={busy}
-                  onClick={() => void run(async () => setTest(await api.testConnector(c.kind)))}
+                  onClick={() =>
+                    void run(async () => {
+                      setTest(await api.testConnector(c.kind));
+                      onChanged(); // the server stored the result: refresh the chip and last error
+                    })
+                  }
                 >
                   Test
                 </button>
@@ -206,6 +211,8 @@ export function ConnectorCard({
                       return;
                     void run(async () => {
                       await api.removeConnector(c.kind);
+                      // Clear the form too: kept values would re-create the account on Save.
+                      setValues(Object.fromEntries(c.fields.map((f) => [f.key, ""])));
                       onChanged();
                     });
                   }}

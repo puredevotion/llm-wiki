@@ -170,6 +170,29 @@ describe("accounts tab", () => {
     );
   });
 
+  it("refreshes the status chip and last error after a test", async () => {
+    renderApp({ hash: "#/profile" });
+    await screen.findByRole("region", { name: "Home Assistant" });
+    const ha = card("Home Assistant");
+    expect(within(ha).getByText(/Last error: connection refused/)).toBeInTheDocument();
+    await user().click(within(ha).getByRole("button", { name: "Test" }));
+    expect(await within(card("Home Assistant")).findByText(/Connection works/)).toBeInTheDocument();
+    await waitFor(() => expect(within(card("Home Assistant")).getByText("ok")).toBeInTheDocument());
+    expect(within(card("Home Assistant")).queryByText(/Last error/)).toBeNull();
+  });
+
+  it("clears the form after removing an account, so Save cannot re-create it", async () => {
+    renderApp({ hash: "#/profile" });
+    await screen.findByRole("region", { name: "Gmail" });
+    expect(within(card("Gmail")).getByLabelText(/Address/)).toHaveValue("me@example.com");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user().click(within(card("Gmail")).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(within(card("Gmail")).getByText("not configured")).toBeInTheDocument(),
+    );
+    expect(within(card("Gmail")).getByLabelText(/Address/)).toHaveValue("");
+  });
+
   it("renders unavailable connectors read-only with a note", async () => {
     renderApp({ hash: "#/profile" });
     await screen.findByRole("region", { name: "Signal" });
