@@ -184,7 +184,7 @@ func (g *Gate) gateCall(ctx context.Context, logger *slog.Logger, next mcpsdk.Me
 	var args map[string]any
 	_ = json.Unmarshal(p.Arguments, &args)
 	capability := capabilityFor(p.Name, args)
-	decision := policy.Floor(g.Gateway.Authorize(agent, capability, args), capability, args)
+	decision := policy.Floor(g.Gateway.Authorize(agent, capability, args), agent, capability, args)
 	if decision.Effect == policy.Approve && isAdminCapability(capability) {
 		decision = policy.Decision{Effect: policy.Deny, Reason: fmt.Sprintf("capability %s cannot be queued for approval", capability)}
 	}

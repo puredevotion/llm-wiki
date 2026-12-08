@@ -569,7 +569,7 @@ func TestPolicyApprovalFloor(t *testing.T) {
 		{"calendar.read", "list", policy.Allow},
 	}
 	for _, c := range cases {
-		if got := policy.Floor(policy.Evaluate(ag(c.cap), c.cap, nil), c.cap, map[string]any{"action": c.action}); got.Effect != c.want {
+		if got := policy.Floor(policy.Evaluate(ag(c.cap), c.cap, nil), ag(c.cap), c.cap, map[string]any{"action": c.action}); got.Effect != c.want {
 			t.Errorf("%s/%s: %v want %v", c.cap, c.action, got.Effect, c.want)
 		}
 	}

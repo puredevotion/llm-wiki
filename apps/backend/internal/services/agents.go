@@ -161,7 +161,8 @@ func (s *AgentService) bootstrapAgent() *domain.Agent {
 // creator can only delegate what it holds, so without them the owner could
 // not create any useful agent. Delegating these at allow does not skip the
 // human for world-changing actions: policy.Floor parks sends, calendar edits
-// and deletes for approval whatever the grant tier.
+// and deletes for approval whatever the wildcard grant tier. Only an agent
+// holding an exact allow grant for signal.send or whatsapp.send skips that.
 func (s *AgentService) humanAgent() *domain.Agent {
 	grants := []domain.Grant{{Pattern: "kb.*", Tier: domain.TierAllow}}
 	for _, p := range []string{"gmail.*", "calendar.*", "signal.*", "whatsapp.*"} {

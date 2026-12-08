@@ -173,9 +173,20 @@ func TestWhatsAppSendIsParkedThenSentOnApproval(t *testing.T) {
 	}
 }
 
-// An allow grant does not skip the human: the built-in floor parks every send.
+// A wildcard allow grant does not skip the human: the built-in floor parks the send.
 // Bad input is still refused when the approved call runs.
-func TestWhatsAppSendWithAllowGrantIsStillParked(t *testing.T) {
+// The owner can opt an agent out of the floor by naming whatsapp.send in an allow grant.
+func TestWhatsAppSendWithExplicitAllowGrantRunsWithoutApproval(t *testing.T) {
+	e := newWAEnv(t)
+	agent := e.agent(t, "trusted", domain.Grant{Pattern: "whatsapp.send", Tier: domain.TierAllow})
+	res := mustCall(t, context.Background(), agent, "kb.whatsapp", map[string]any{"action": "send", "to": "+31600000001", "text": "x"})
+	sc, _ := res.StructuredContent.(map[string]any)
+	if res.IsError || sc["status"] == "pending_approval" || len(e.sentList()) != 1 {
+		t.Fatalf("explicit allow must send without approval: %s (sent %d)", text(res), len(e.sentList()))
+	}
+}
+
+func TestWhatsAppSendWithWildcardAllowGrantIsStillParked(t *testing.T) {
 	e := newWAEnv(t)
 	agent := e.agent(t, "trusted", domain.Grant{Pattern: "whatsapp.*", Tier: domain.TierAllow})
 	ctx := context.Background()

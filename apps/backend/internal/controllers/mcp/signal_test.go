@@ -161,15 +161,35 @@ func TestSignalSendNeedsApproval(t *testing.T) {
 	}
 }
 
-// An allow grant does not skip the human: the built-in floor parks every send.
-func TestSignalSendWithAllowGrantIsStillParked(t *testing.T) {
-	for _, p := range []string{"signal.*", "signal.send"} {
+// A wildcard allow grant does not skip the human: the built-in floor parks the send.
+func TestSignalSendWithWildcardAllowGrantIsStillParked(t *testing.T) {
+	for _, p := range []string{"signal.*"} {
 		e := newSignalEnv(t, []domain.Grant{{Pattern: p, Tier: domain.TierAllow}})
 		r := call(t, e.connect(t, e.agent), "kb.signal", map[string]any{"action": "send", "recipients": []string{"+31600000001"}, "text": "x"})
 		sc, _ := r.StructuredContent.(map[string]any)
 		if sc["status"] != "pending_approval" || e.bridge.count() != 0 {
 			t.Fatalf("%s: send at allow must be parked: %s", p, text(r))
 		}
+	}
+}
+
+// The owner can opt an agent out of the floor by naming signal.send in an allow grant.
+func TestSignalSendWithExplicitAllowGrantRunsWithoutApproval(t *testing.T) {
+	e := newSignalEnv(t, []domain.Grant{{Pattern: "signal.send", Tier: domain.TierAllow}})
+	r := call(t, e.connect(t, e.agent), "kb.signal", map[string]any{"action": "send", "recipients": []string{"+31600000001"}, "text": "x"})
+	sc, _ := r.StructuredContent.(map[string]any)
+	if r.IsError || sc["status"] == "pending_approval" || e.bridge.count() != 1 {
+		t.Fatalf("explicit allow must send without approval: %s (sent %d)", text(r), e.bridge.count())
+	}
+}
+
+// An explicit approve tier keeps parking, whatever else the agent holds.
+func TestSignalSendWithExplicitApproveGrantIsParked(t *testing.T) {
+	e := newSignalEnv(t, []domain.Grant{{Pattern: "signal.*", Tier: domain.TierAllow}, {Pattern: "signal.send", Tier: domain.TierApprove}})
+	r := call(t, e.connect(t, e.agent), "kb.signal", map[string]any{"action": "send", "recipients": []string{"+31600000001"}, "text": "x"})
+	sc, _ := r.StructuredContent.(map[string]any)
+	if sc["status"] != "pending_approval" || e.bridge.count() != 0 {
+		t.Fatalf("approve tier must park: %s", text(r))
 	}
 }
 

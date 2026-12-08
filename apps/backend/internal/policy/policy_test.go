@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"strings"
 	"testing"
 
 	"llm-wiki/apps/backend/internal/domain"
@@ -140,10 +141,10 @@ func TestWorkspaceCapabilityAndFloor(t *testing.T) {
 		t.Fatal("capability mapping")
 	}
 	allow := Decision{Effect: Allow}
-	if Floor(allow, CapGmailSend, nil).Effect != Approve || Floor(allow, CapCalendarWrite, map[string]any{"action": "update"}).Effect != Approve {
+	if Floor(allow, nil, CapGmailSend, nil).Effect != Approve || Floor(allow, nil, CapCalendarWrite, map[string]any{"action": "update"}).Effect != Approve {
 		t.Fatal("floor must lift send and update to approve")
 	}
-	if Floor(allow, CapCalendarWrite, map[string]any{"action": "create"}).Effect != Allow || Floor(Decision{Effect: Deny}, CapGmailSend, nil).Effect != Deny {
+	if Floor(allow, nil, CapCalendarWrite, map[string]any{"action": "create"}).Effect != Allow || Floor(Decision{Effect: Deny}, nil, CapGmailSend, nil).Effect != Deny {
 		t.Fatal("floor must not touch create or deny")
 	}
 }
@@ -153,15 +154,15 @@ func TestWorkspaceCapabilityAndFloor(t *testing.T) {
 func TestFloorLiftsOutboundMessagesToApprove(t *testing.T) {
 	allow := Decision{Effect: Allow}
 	for _, c := range []string{CapSignalSend, CapWhatsAppSend} {
-		if Floor(allow, c, map[string]any{"action": "send"}).Effect != Approve {
+		if Floor(allow, nil, c, map[string]any{"action": "send"}).Effect != Approve {
 			t.Errorf("%s at allow must be lifted to approve", c)
 		}
-		if Floor(Decision{Effect: Deny}, c, nil).Effect != Deny {
+		if Floor(Decision{Effect: Deny}, nil, c, nil).Effect != Deny {
 			t.Errorf("%s deny must stay deny", c)
 		}
 	}
 	for _, c := range []string{"signal.read", "whatsapp.read"} {
-		if Floor(allow, c, nil).Effect != Allow {
+		if Floor(allow, nil, c, nil).Effect != Allow {
 			t.Errorf("%s must stay allow", c)
 		}
 	}
@@ -177,6 +178,57 @@ func TestIsReadCapability(t *testing.T) {
 	for _, c := range []string{"kb.tasks:write", CapGmailSend, CapGmailDraft, CapCalendarWrite, "signal.send", "whatsapp.send", "unmapped.x.read", "x.read"} {
 		if IsReadCapability(c) {
 			t.Errorf("%s must not be a read", c)
+		}
+	}
+}
+
+// The owner can opt one agent out of the Signal/WhatsApp approval floor, but only by naming the
+// capability exactly. A wildcard allow never does, so existing agents keep parking their sends.
+func TestFloorExplicitSendGrantSkipsApproval(t *testing.T) {
+	agent := func(kind domain.AgentKind, status domain.AgentStatus, grants ...domain.Grant) *domain.Agent {
+		return &domain.Agent{Name: "a", Kind: kind, Status: status, Grants: grants}
+	}
+	allowGrant := func(p string) domain.Grant { return domain.Grant{Pattern: p, Tier: domain.TierAllow} }
+	decide := func(a *domain.Agent, c string) Decision { return Floor(Evaluate(a, c, nil), a, c, nil) }
+	for _, c := range []string{CapSignalSend, CapWhatsAppSend} {
+		if d := decide(agent(domain.AgentMachine, domain.AgentActive, allowGrant(c)), c); d.Effect != Allow {
+			t.Errorf("%s: explicit allow grant must run without approval, got %v", c, d.Effect)
+		}
+		for _, wild := range []string{"*", strings.SplitN(c, ".", 2)[0] + ".*", "*.send"} {
+			if d := decide(agent(domain.AgentMachine, domain.AgentActive, allowGrant(wild)), c); d.Effect != Approve {
+				t.Errorf("%s via wildcard %q must still park, got %v", c, wild, d.Effect)
+			}
+		}
+		if d := decide(agent(domain.AgentMachine, domain.AgentActive, domain.Grant{Pattern: c, Tier: domain.TierApprove}), c); d.Effect != Approve {
+			t.Errorf("%s: explicit approve tier must park, got %v", c, d.Effect)
+		}
+		if d := decide(agent(domain.AgentMachine, domain.AgentActive, allowGrant(c), domain.Grant{Pattern: c, Tier: domain.TierApprove}), c); d.Effect != Approve {
+			t.Errorf("%s: an approve grant beats an allow grant, got %v", c, d.Effect)
+		}
+		if d := decide(agent(domain.AgentMachine, domain.AgentActive, allowGrant(c), domain.Grant{Pattern: c, Tier: domain.TierDeny}), c); d.Effect != Deny {
+			t.Errorf("%s: a deny grant beats an allow grant, got %v", c, d.Effect)
+		}
+		if d := decide(agent(domain.AgentMachine, domain.AgentRevoked, allowGrant(c)), c); d.Effect != Deny {
+			t.Errorf("%s: a revoked agent gets nothing, got %v", c, d.Effect)
+		}
+		// Human principals are unchanged: they hold wildcards, which stay floored.
+		if d := decide(agent(domain.AgentHuman, domain.AgentActive, allowGrant("signal.*"), allowGrant("whatsapp.*")), c); d.Effect != Approve {
+			t.Errorf("%s: human wildcard must still park, got %v", c, d.Effect)
+		}
+		// Only the grant's own capability opts out.
+		other := CapWhatsAppSend
+		if c == CapWhatsAppSend {
+			other = CapSignalSend
+		}
+		if d := decide(agent(domain.AgentMachine, domain.AgentActive, allowGrant(c), allowGrant("signal.*"), allowGrant("whatsapp.*")), other); d.Effect != Approve {
+			t.Errorf("a grant for %s must not opt %s out, got %v", c, other, d.Effect)
+		}
+	}
+	// The mail and calendar floors have no opt-out.
+	a := agent(domain.AgentMachine, domain.AgentActive, allowGrant(CapGmailSend), allowGrant(CapCalendarDelete))
+	for _, c := range []string{CapGmailSend, CapCalendarDelete} {
+		if d := decide(a, c); d.Effect != Approve {
+			t.Errorf("%s must stay approve even with an explicit allow grant, got %v", c, d.Effect)
 		}
 	}
 }

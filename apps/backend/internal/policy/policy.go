@@ -77,17 +77,42 @@ func WorkspaceCapability(tool, action string) string {
 // Floor lifts an allow decision to approve for the actions that act on the
 // real world (see approvalFloor). The gate applies it after Evaluate; Evaluate
 // itself stays grant-only so delegation checks are unaffected.
-func Floor(d Decision, capability string, args map[string]any) Decision {
-	if d.Effect == Allow && approvalFloor(capability, args) {
+//
+// One narrow opt-out exists: an agent holding an exact-name allow grant for
+// signal.send or whatsapp.send (not a wildcard) sends without parking. The
+// owner creates such an agent on purpose, so that a message the owner asks for
+// in chat needs no second approval. Evaluate has already applied deny and
+// approve grants by then, so a stricter grant still wins.
+func Floor(d Decision, agent *domain.Agent, capability string, args map[string]any) Decision {
+	if d.Effect == Allow && approvalFloor(capability, args) && !sendOptIn(agent, capability) {
 		return Decision{Approve, fmt.Sprintf("capability %s requires approval (built-in floor)", capability)}
 	}
 	return d
 }
 
-// approvalFloor lists the actions on the real world that are never allowed
-// without a human, whatever the grant tier: sending mail, Signal or WhatsApp
-// messages, deleting events and editing existing events. A grant tiered allow
-// is lifted to approve.
+// sendOptIn reports whether agent is an active, non-human agent with an exact
+// allow grant for a messaging send capability. Wildcards never opt out, and
+// neither do the mail and calendar floors.
+func sendOptIn(agent *domain.Agent, capability string) bool {
+	if capability != CapSignalSend && capability != CapWhatsAppSend {
+		return false
+	}
+	if agent == nil || agent.IsHuman() || agent.Status != domain.AgentActive {
+		return false
+	}
+	for _, g := range agent.Grants {
+		if g.Pattern == capability && g.Tier == domain.TierAllow {
+			return true
+		}
+	}
+	return false
+}
+
+// approvalFloor lists the actions on the real world that are not run without
+// a human by default, whatever the grant tier: sending mail, Signal or
+// WhatsApp messages, deleting events and editing existing events. A grant
+// tiered allow is lifted to approve, except for the exact-grant opt-out of
+// Signal and WhatsApp sends (see Floor).
 func approvalFloor(capability string, args map[string]any) bool {
 	switch capability {
 	case CapGmailSend, CapCalendarDelete, CapSignalSend, CapWhatsAppSend:
