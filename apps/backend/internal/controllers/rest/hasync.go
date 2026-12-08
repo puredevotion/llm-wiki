@@ -9,6 +9,7 @@ import (
 
 	"llm-wiki/apps/backend/internal/domain"
 	"llm-wiki/apps/backend/internal/policy"
+	"llm-wiki/apps/backend/internal/services"
 )
 
 // HASyncMarks is the part of the Home Assistant sync the owner acts on: items deleted on one side
@@ -74,6 +75,8 @@ func (s *Server) haSyncResolve(w http.ResponseWriter, r *http.Request, _ *domain
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, services.ErrHASyncBusy):
+		http.Error(w, services.ErrHASyncBusy.Error(), http.StatusConflict)
 	case errors.Is(err, domain.ErrNotFound):
 		http.Error(w, "sync item not found", http.StatusNotFound)
 	case errors.Is(err, domain.ErrInvalidInput):

@@ -29,6 +29,9 @@ type fakeHA struct {
 	failOp   string          // "add", "update", "create_event", "update_event", "location", "features"
 	calls    []string
 	noDesc   map[string]bool // todo entities without description support (reject a description)
+	// entered and gate, when set, make TodoItems signal that a run is in progress and wait.
+	entered chan struct{}
+	gate    chan struct{}
 }
 
 func newFakeHA() *fakeHA {
@@ -49,6 +52,10 @@ func (f *fakeHA) callsMatching(prefix string) int {
 }
 
 func (f *fakeHA) TodoItems(_ context.Context, entity string) ([]homeassistant.TodoItem, error) {
+	if f.gate != nil {
+		f.entered <- struct{}{}
+		<-f.gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failList[entity] {

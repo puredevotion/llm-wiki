@@ -117,6 +117,11 @@ func TestHASyncMarkedListsAndResolves(t *testing.T) {
 	if r := e.do("GET", "/api/v1/connectors/homeassistant/sync", "owner", ""); !strings.Contains(r.Body.String(), `"marked":[]`) {
 		t.Errorf("empty: %s", r.Body)
 	}
+	// A running sync makes Resolve busy: 409, try again.
+	f.err = services.ErrHASyncBusy
+	if r := e.do("POST", "/api/v1/connectors/homeassistant/sync/resolve", "owner", `{"kind":"task","kb_id":"t1"}`); r.Code != http.StatusConflict {
+		t.Errorf("busy: %d %s", r.Code, r.Body)
+	}
 	f.err = errors.New("db down at 10.0.0.1")
 	for _, c := range []struct{ m, p, b string }{{"GET", "/api/v1/connectors/homeassistant/sync", ""}, {"POST", "/api/v1/connectors/homeassistant/sync/resolve", `{"kind":"task","kb_id":"t1"}`}} {
 		if r := e.do(c.m, c.p, "owner", c.b); r.Code != 500 || strings.Contains(r.Body.String(), "10.0.0.1") {

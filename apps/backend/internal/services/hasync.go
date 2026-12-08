@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"llm-wiki/apps/backend/internal/clients/homeassistant"
@@ -244,11 +243,14 @@ type HASyncService struct {
 	newClient func(baseURL, token string) (HAClient, error)
 	now       func() time.Time
 	logger    *slog.Logger
-	mu        sync.Mutex
+	// sem (capacity 1) serialises runs and resolves; unlike a mutex, waiting on it respects ctx.
+	sem chan struct{}
+	// busyWait is how long Resolve waits for a running sync before ErrHASyncBusy.
+	busyWait time.Duration
 	// Lists and calendars that are synced even when no kbase item is flagged for them yet, so new
 	// Home Assistant items come in. Items still only sync for these or for flagged kbase items.
 	todoLists, calendars []string
-	warned               map[string]bool // unconfigured entities already logged (guarded by mu)
+	warned               map[string]bool // unconfigured entities already logged (guarded by sem)
 }
 
 // WithEntities sets the todo lists and calendars whose Home Assistant items are imported into
@@ -265,15 +267,35 @@ func NewHASyncService(creds HACredentials, tasks repositories.TaskRepository, ta
 		newClient: func(baseURL, token string) (HAClient, error) { return homeassistant.New(baseURL, token) },
 		now:       time.Now,
 		logger:    slog.Default(),
+		sem:       make(chan struct{}, 1),
+		busyWait:  3 * time.Second,
 	}
 }
+
+// ErrHASyncBusy means a sync run holds the lock (it can take minutes against a slow Home
+// Assistant); the caller should try again shortly.
+var ErrHASyncBusy = errors.New("a Home Assistant sync run is in progress; try again shortly")
+
+// lock takes the sync lock, or gives up when ctx ends.
+func (s *HASyncService) lock(ctx context.Context) error {
+	select {
+	case s.sem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *HASyncService) unlock() { <-s.sem }
 
 // RunOnce syncs tasks, then the calendar. It does nothing (Skipped) when the Home Assistant
 // connector is not configured. A failing list or calendar is reported and the others still run.
 func (s *HASyncService) RunOnce(ctx context.Context) (*HASyncReport, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	rep := &HASyncReport{Counts: map[string]int{}}
+	if err := s.lock(ctx); err != nil {
+		return rep, err
+	}
+	defer s.unlock()
 	cfg, secrets, err := s.creds.Credentials(ctx, "homeassistant")
 	if errors.Is(err, ErrNotConfigured) {
 		rep.Skipped = true
@@ -382,8 +404,16 @@ const (
 
 // Resolve settles a marked item as how says (ResolveRecreate when empty).
 func (s *HASyncService) Resolve(ctx context.Context, kind, kbID, how string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	wait, cancel := context.WithTimeout(ctx, s.busyWait)
+	err := s.lock(wait)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrHASyncBusy
+	}
+	defer s.unlock()
 	if how == "" {
 		how = ResolveRecreate
 	}
