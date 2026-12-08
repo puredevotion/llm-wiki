@@ -36,9 +36,10 @@ type Config struct {
 	HAURL   string
 	HAToken string
 
-	// HASyncInterval (KBASE_HA_SYNC_INTERVAL_SECONDS, default 300) is how often kbase and Home
-	// Assistant sync. HATodoLists (KBASE_HA_TODO_LISTS) and HACalendars (KBASE_HA_CALENDARS) are the
-	// comma-separated entities whose Home Assistant items come into kbase.
+	// HASyncInterval (KBASE_HA_SYNC_INTERVAL_SECONDS, default 300; 0 turns the sync off) is how
+	// often kbase and Home Assistant sync. HATodoLists (KBASE_HA_TODO_LISTS) and HACalendars
+	// (KBASE_HA_CALENDARS) are the comma-separated entities whose Home Assistant items come into
+	// kbase; the defaults apply only when a variable is unset, so set it empty for none.
 	HASyncInterval time.Duration
 	HATodoLists    []string
 	HACalendars    []string
@@ -114,9 +115,9 @@ func FromEnv() Config {
 		HAURL:     os.Getenv("KBASE_HA_URL"),
 		HAToken:   os.Getenv("KBASE_HA_TOKEN"),
 
-		HASyncInterval: time.Duration(envUint("KBASE_HA_SYNC_INTERVAL_SECONDS", 300)) * time.Second,
-		HATodoLists:    envList("KBASE_HA_TODO_LISTS", "todo.house_tasks"),
-		HACalendars:    envList("KBASE_HA_CALENDARS", "calendar.house_duties"),
+		HASyncInterval: time.Duration(envUintZero("KBASE_HA_SYNC_INTERVAL_SECONDS", 300)) * time.Second,
+		HATodoLists:    envListUnlessSet("KBASE_HA_TODO_LISTS", "todo.house_tasks"),
+		HACalendars:    envListUnlessSet("KBASE_HA_CALENDARS", "calendar.house_duties"),
 
 		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}
@@ -139,6 +140,24 @@ func envList(key, fallback string) []string {
 		}
 	}
 	return out
+}
+
+// envListUnlessSet is envList, but the fallback applies only when the variable is unset: set to
+// empty it is an empty list.
+func envListUnlessSet(key, fallback string) []string {
+	if _, ok := os.LookupEnv(key); ok {
+		return envList(key, "")
+	}
+	return envList(key, fallback)
+}
+
+// envUintZero is envUint, but an explicit 0 is kept (for example to turn a loop off).
+func envUintZero(key string, fallback uint64) uint64 {
+	v, err := strconv.ParseUint(strings.TrimSpace(os.Getenv(key)), 10, 64)
+	if err != nil {
+		return fallback
+	}
+	return v
 }
 
 func envUint(key string, fallback uint64) uint64 {

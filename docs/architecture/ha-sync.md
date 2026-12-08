@@ -11,7 +11,8 @@ Tasks sync with Home Assistant todo lists and timeline events with calendars (AD
   `calendar.house_duties`). Flag when the owner says so, when HA-related, when clearly household,
   and always for anything about Lucy.
 - Only the lists and calendars named in `KBASE_HA_TODO_LISTS` / `KBASE_HA_CALENDARS` (defaults
-  `todo.house_tasks`, `calendar.house_duties`) sync. A flag naming any other entity is ignored
+  `todo.house_tasks`, `calendar.house_duties`, used only while the variable is unset; set it
+  empty for none) sync. A flag naming any other entity is ignored
   (logged once), so nothing is written to a list or calendar the owner did not configure. These
   entities also import new Home Assistant items into kbase (as flagged tasks, and as `meeting`
   events).
@@ -59,5 +60,5 @@ Tasks sync with Home Assistant todo lists and timeline events with calendars (AD
 
 ## Run
 
-`KBASE_HA_SYNC_INTERVAL_SECONDS` (default 300). The loop starts with the server and idles while the
+`KBASE_HA_SYNC_INTERVAL_SECONDS` (default 300; `0` turns the sync off). The loop starts with the server and idles while the
 `homeassistant` connector is not configured. Tokens never appear in errors or logs.
