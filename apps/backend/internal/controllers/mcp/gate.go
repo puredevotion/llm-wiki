@@ -38,6 +38,7 @@ type options struct {
 	workspace *Workspace
 	whatsapp  *whatsappOpt
 	signal    SignalBridge
+	signalMsg *services.SignalReader
 
 	// internal marks the ungated server that runs approved calls; it is never exposed.
 	internal bool

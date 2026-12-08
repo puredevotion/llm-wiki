@@ -23,12 +23,8 @@ import {
 
 export function PeopleScreen(): React.JSX.Element {
   const directory = useDirectory();
-  const link = (id: string): string =>
-    hrefFor(`/people/${encodeURIComponent(id)}`);
-  const { circles, unassigned, others } = groupCircles(
-    directory.actors,
-    directory.teams,
-  );
+  const link = (id: string): string => hrefFor(`/people/${encodeURIComponent(id)}`);
+  const { circles, unassigned, others } = groupCircles(directory.actors, directory.teams);
   const person = (a: Actor): React.JSX.Element => (
     <li key={a.id}>
       <a className="kb-card" href={link(a.id)}>
@@ -36,9 +32,7 @@ export function PeopleScreen(): React.JSX.Element {
           <Text fontWeight="600" color="text">
             {a.name}
           </Text>
-          <Chip tone={a.kind === "person" ? "primary" : "secondary"}>
-            {a.kind}
-          </Chip>
+          <Chip tone={a.kind === "person" ? "primary" : "secondary"}>{a.kind}</Chip>
         </XStack>
       </a>
     </li>
@@ -51,8 +45,7 @@ export function PeopleScreen(): React.JSX.Element {
           <YStack gap="3">
             <H2>Nieuw, zonder cirkel</H2>
             <Muted>
-              Contacts found in WhatsApp and Signal. Tell Claude which circle
-              they are in.
+              Contacts found in WhatsApp and Signal. Tell Claude which circle they are in.
             </Muted>
             <ul className="kb-list">{unassigned.map(person)}</ul>
           </YStack>
@@ -69,9 +62,7 @@ export function PeopleScreen(): React.JSX.Element {
           </YStack>
         </section>
       ))}
-      {!directory.loading && directory.teams.length === 0 ? (
-        <Empty>No circles yet.</Empty>
-      ) : null}
+      {!directory.loading && directory.teams.length === 0 ? <Empty>No circles yet.</Empty> : null}
       {others.length > 0 ? (
         <section aria-label="Agents and services">
           <YStack gap="3">
@@ -107,9 +98,7 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
     );
   }
   const carried = (tasks.data ?? []).filter((t) => t.assignee_actor_id === id);
-  const waiting = (tasks.data ?? []).filter(
-    (t) => t.waiting_on_actor_id === id,
-  );
+  const waiting = (tasks.data ?? []).filter((t) => t.waiting_on_actor_id === id);
 
   const taskList = (list: typeof carried, empty: string): React.JSX.Element =>
     list.length === 0 ? (
@@ -136,9 +125,7 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
       subtitle={actor ? `Actor · ${actor.kind}` : "Team"}
     >
       <a href={hrefFor("/people")}>All people</a>
-      {tasks.error ? (
-        <ErrorNote message={tasks.error} onRetry={tasks.reload} />
-      ) : null}
+      {tasks.error ? <ErrorNote message={tasks.error} onRetry={tasks.reload} /> : null}
       {actor ? (
         <>
           <section aria-label="Assigned tasks">
@@ -158,9 +145,7 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
         <section aria-label="Members">
           <YStack gap="3">
             <H2>Members</H2>
-            {team && team.members.length === 0 ? (
-              <Muted>Nobody yet.</Muted>
-            ) : null}
+            {team && team.members.length === 0 ? <Muted>Nobody yet.</Muted> : null}
             <XStack gap="2" flexWrap="wrap">
               {(team?.members ?? []).map((m) => (
                 <a key={m} href={hrefFor(`/people/${encodeURIComponent(m)}`)}>
@@ -182,10 +167,7 @@ export function PersonDetailScreen({ id }: { id: string }): React.JSX.Element {
           ) : events.loading && events.data === undefined ? (
             <Loading />
           ) : (
-            <TimelineList
-              events={events.data ?? []}
-              label="Person timeline events"
-            />
+            <TimelineList events={events.data ?? []} label="Person timeline events" />
           )}
         </YStack>
       </section>

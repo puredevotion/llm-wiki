@@ -2,12 +2,7 @@ import { describe, expect, it } from "vitest";
 import { groupCircles } from "../../src/lib/circles";
 import type { Actor, Team } from "../../src/lib/schemas";
 
-const actor = (
-  id: string,
-  name: string,
-  kind = "person",
-  first_seen?: string,
-): Actor => ({
+const actor = (id: string, name: string, kind = "person", first_seen?: string): Actor => ({
   id,
   name,
   kind,

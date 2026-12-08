@@ -50,11 +50,16 @@ type signalEnv struct {
 
 func newSignalEnv(t *testing.T, grants []domain.Grant) *signalEnv {
 	t.Helper()
+	return newSignalEnvWith(t, grants)
+}
+
+func newSignalEnvWith(t *testing.T, grants []domain.Grant, extra ...Option) *signalEnv {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := memory.NewStore()
 	b := &fakeBridge{status: &signal.Status{Version: "0.102", Mode: "normal"}}
 	gate := &Gate{Agents: services.NewAgentService(st.Agents(), "boot-token", services.WithHumanToken("owner-token")), Gateway: services.NewGatewayService(st.Approvals(), st.Audit())}
-	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "boot-token"}, logger, nil, nil, nil, nil, WithGate(gate), WithSignal(b)))
+	srv := httptest.NewServer(NewHandler(config.Config{AgentToken: "boot-token"}, logger, nil, nil, nil, nil, append([]Option{WithGate(gate), WithSignal(b)}, extra...)...))
 	t.Cleanup(srv.Close)
 	human, _ := gate.Agents.Authenticate(context.Background(), "owner-token")
 	_, tok, err := gate.Agents.Create(context.Background(), human, services.NewAgent{Name: "reader", Grants: grants})

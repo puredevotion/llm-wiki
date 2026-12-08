@@ -29,8 +29,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 export function seedFixtures(now: Date): Fixtures {
-  const at = (offsetMs: number): string =>
-    new Date(now.getTime() + offsetMs).toISOString();
+  const at = (offsetMs: number): string => new Date(now.getTime() + offsetMs).toISOString();
   const created = at(-30 * DAY);
 
   const actors: Actor[] = [
@@ -111,12 +110,7 @@ export function seedFixtures(now: Date): Fixtures {
       "active",
       "Move services to the new rack and document the network.",
     ),
-    project(
-      "proj-wiki",
-      "Knowledge base",
-      "active",
-      "Phase 1.5: web UI, tasks and projects.",
-    ),
+    project("proj-wiki", "Knowledge base", "active", "Phase 1.5: web UI, tasks and projects."),
     project("proj-garden", "Garden", "paused", "Spring planting plan."),
   ];
 
@@ -319,16 +313,9 @@ export function seedFixtures(now: Date): Fixtures {
     },
   });
   const sessions: TimelineEvent[] = [
-    session(
-      "evt-s2",
-      2,
-      "Session 2: specs",
-      "Spec quality.\nBring a draft spec.",
-      14 * DAY,
-      {
-        date_status: "tentative",
-      },
-    ),
+    session("evt-s2", 2, "Session 2: specs", "Spec quality.\nBring a draft spec.", 14 * DAY, {
+      date_status: "tentative",
+    }),
     session(
       "evt-s1",
       1,

@@ -31,9 +31,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 /** Drops keys whose value is null, so `null` and absent mean the same for an optional field. */
 export function stripNulls(value: unknown): unknown {
   if (!isRecord(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).filter(([, v]) => v !== null),
-  );
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null));
 }
 
 function snake(key: string): string {
@@ -46,9 +44,7 @@ function snake(key: string): string {
 /** Folds PascalCase / camelCase keys of a flat object to snake_case; leaves other values alone. */
 export function normalizeKeys(value: unknown): unknown {
   if (!isRecord(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([k, v]) => [snake(k), v]),
-  );
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [snake(k), v]));
 }
 
 const meta = z.record(z.string(), z.unknown()).default({});
@@ -139,12 +135,7 @@ export const teamSchema = z.preprocess(
 );
 export type Team = z.infer<typeof teamSchema>;
 
-export const approvalStatusSchema = z.enum([
-  "pending",
-  "approved",
-  "denied",
-  "expired",
-]);
+export const approvalStatusSchema = z.enum(["pending", "approved", "denied", "expired"]);
 export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
 
 export const approvalSchema = z.preprocess(
@@ -252,9 +243,7 @@ export const activitySchema = z.preprocess(
     occurred_at: time,
     request_id: z.string(),
     summary: z.string(),
-    related: z
-      .array(z.object({ kind: z.string(), id: z.string(), name: z.string() }))
-      .default([]),
+    related: z.array(z.object({ kind: z.string(), id: z.string(), name: z.string() })).default([]),
   }),
 );
 export type ActivityEntry = z.infer<typeof activitySchema>;
@@ -291,14 +280,7 @@ export const companySchema = z.preprocess(
 );
 export type Company = z.infer<typeof companySchema>;
 
-export const EVENT_KINDS = [
-  "meeting",
-  "milestone",
-  "task",
-  "decision",
-  "log",
-  "news",
-] as const;
+export const EVENT_KINDS = ["meeting", "milestone", "task", "decision", "log", "news"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 /** A timeline event. `kind` stays a string so a new backend kind does not blank the screen. */
@@ -352,14 +334,12 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "");
 export function newsMeta(event: TimelineEvent): NewsMeta {
   const m = event.metadata;
   const raw: unknown = m["companies"];
-  const companies = (Array.isArray(raw) ? raw : []).flatMap(
-    (c: unknown): NewsCompany[] => {
-      if (!isRecord(c)) return [];
-      const id = text(c["id"]);
-      if (id === "") return [];
-      return [{ id, name: text(c["name"]) || id, role: text(c["role"]) }];
-    },
-  );
+  const companies = (Array.isArray(raw) ? raw : []).flatMap((c: unknown): NewsCompany[] => {
+    if (!isRecord(c)) return [];
+    const id = text(c["id"]);
+    if (id === "") return [];
+    return [{ id, name: text(c["name"]) || id, role: text(c["role"]) }];
+  });
   return {
     category: text(m["category"]),
     area: text(m["area"]),
@@ -388,9 +368,7 @@ export function safeHref(url: string | undefined): string | undefined {
   if (!url) return undefined;
   try {
     const u = new URL(url);
-    return u.protocol === "http:" || u.protocol === "https:"
-      ? u.href
-      : undefined;
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : undefined;
   } catch {
     return undefined;
   }

@@ -38,6 +38,8 @@ type Server struct {
 	feedSvc    *services.FeedImportService
 
 	connectorSvc *services.ConnectorService
+	messageSvc   *services.MessageService
+	signalReader *services.SignalReader
 	whatsappSvc  *services.WhatsAppService
 	signalLinker SignalLinker
 	signalBridge mcpcontroller.SignalBridge
@@ -329,6 +331,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerTaskRoutes(mux)
 	s.registerFeedRoutes(mux)
 	s.registerConnectorRoutes(mux)
+	s.registerMessageRoutes(mux)
 	s.registerWhatsAppRoutes(mux)
 	s.registerSignalRoutes(mux)
 	s.registerHASyncRoutes(mux)

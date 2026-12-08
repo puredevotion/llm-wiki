@@ -30,6 +30,8 @@ type Store struct {
 	connectors   map[string]*domain.Connector
 	haSync       map[haSyncKey]*domain.HASyncItem
 	haUnlinked   map[haUnlinkedKey]*domain.HASyncUnlinked
+	messages     map[msgKey]*domain.Message
+	msgSeq       int64
 }
 
 func NewStore() *Store {

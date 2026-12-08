@@ -4,12 +4,7 @@
 import type { Actor, Team } from "./schemas";
 
 /** The circles the owner uses, in display order; any other team follows alphabetically. */
-export const CIRCLE_ORDER = [
-  "Werk",
-  "Vrienden",
-  "Studiegenoten",
-  "Jachtmeesters (JM)",
-] as const;
+export const CIRCLE_ORDER = ["Werk", "Vrienden", "Studiegenoten", "Jachtmeesters (JM)"] as const;
 
 export interface Circle {
   team: Team;
@@ -32,27 +27,22 @@ function firstSeen(a: Actor): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
-export function groupCircles(
-  actors: readonly Actor[],
-  teams: readonly Team[],
-): Circles {
+export function groupCircles(actors: readonly Actor[], teams: readonly Team[]): Circles {
   const rank = (t: Team): number => {
     const i = (CIRCLE_ORDER as readonly string[]).indexOf(t.name);
     return i < 0 ? CIRCLE_ORDER.length : i;
   };
-  const ordered = [...teams].sort(
-    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
-  );
+  const ordered = teams.toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const people = actors.filter((a) => a.kind === "person");
   const member = new Set(teams.flatMap((t) => t.members));
   return {
     circles: ordered.map((team) => ({
       team,
-      people: people.filter((a) => team.members.includes(a.id)).sort(byName),
+      people: people.filter((a) => team.members.includes(a.id)).toSorted(byName),
     })),
     unassigned: people
       .filter((a) => !member.has(a.id))
-      .sort((a, b) => firstSeen(b) - firstSeen(a) || byName(a, b)),
-    others: actors.filter((a) => a.kind !== "person").sort(byName),
+      .toSorted((a, b) => firstSeen(b) - firstSeen(a) || byName(a, b)),
+    others: actors.filter((a) => a.kind !== "person").toSorted(byName),
   };
 }

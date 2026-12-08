@@ -50,16 +50,26 @@ describe("api client against the mock backend", () => {
       "task-3",
     ]);
 
-    const created = await api.createTask({ title: "New thing", project_id: "proj-wiki" });
+    const created = await api.createTask({
+      title: "New thing",
+      project_id: "proj-wiki",
+    });
     expect(created).toMatchObject({ status: "inbox", project_id: "proj-wiki" });
 
-    const patched = await api.updateTask(created.id, { notes: "hello", context: "@home" });
+    const patched = await api.updateTask(created.id, {
+      notes: "hello",
+      context: "@home",
+    });
     expect(patched).toMatchObject({ notes: "hello", context: "@home" });
     const cleared = await api.updateTask(created.id, { project_id: undefined });
     expect(cleared.project_id).toBe("proj-wiki");
 
     const moved = await api.moveTask(created.id, "done", 5);
-    expect(moved).toMatchObject({ status: "done", position: 5, completed_at: NOW.toISOString() });
+    expect(moved).toMatchObject({
+      status: "done",
+      position: 5,
+      completed_at: NOW.toISOString(),
+    });
     expect((await api.task(created.id)).status).toBe("done");
     const reopened = await api.moveTask(created.id, "next", 6);
     expect(reopened.completed_at).toBeUndefined();
@@ -68,8 +78,12 @@ describe("api client against the mock backend", () => {
   it("reports 404, 400 and 405 as ApiError", async () => {
     const { api } = setup();
     await expect(api.task("nope")).rejects.toMatchObject({ status: 404 });
-    await expect(api.createTask({ title: "  " })).rejects.toMatchObject({ status: 400 });
-    await expect(api.moveTask("nope", "next", 1)).rejects.toMatchObject({ status: 404 });
+    await expect(api.createTask({ title: "  " })).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(api.moveTask("nope", "next", 1)).rejects.toMatchObject({
+      status: 404,
+    });
     await expect(api.project("nope")).rejects.toBeInstanceOf(ApiError);
   });
 
@@ -79,7 +93,9 @@ describe("api client against the mock backend", () => {
     expect(p.status).toBe("active");
     expect((await api.updateProject(p.id, { status: "paused" })).status).toBe("paused");
     expect((await api.projects()).length).toBe(5);
-    await expect(api.createProject({ name: " " })).rejects.toMatchObject({ status: 400 });
+    await expect(api.createProject({ name: " " })).rejects.toMatchObject({
+      status: 400,
+    });
   });
 
   it("serves actors, teams, activity with filters and records its own writes", async () => {
@@ -99,7 +115,9 @@ describe("api client against the mock backend", () => {
     expect((await api.projectEvents("proj-wiki")).map((e) => e.id)).toEqual(["evt-s2", "evt-s1"]);
     expect((await api.actorEvents("actor-ada")).map((e) => e.id)).toEqual(["evt-s2", "evt-s1"]);
     expect(await api.actorEvents("actor-grace")).toEqual([]);
-    await expect(api.actorEvents("nope")).rejects.toMatchObject({ status: 404 });
+    await expect(api.actorEvents("nope")).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it("lets only human principals decide approvals", async () => {
@@ -110,9 +128,16 @@ describe("api client against the mock backend", () => {
     const human = setup();
     expect(await human.api.principal()).toBe("human");
     const decided = await human.api.decide("appr-1", "approve");
-    expect(decided).toMatchObject({ status: "approved", decided_by: "actor-ui" });
-    await expect(human.api.decide("appr-1", "deny")).rejects.toMatchObject({ status: 409 });
-    await expect(human.api.decide("missing", "deny")).rejects.toMatchObject({ status: 404 });
+    expect(decided).toMatchObject({
+      status: "approved",
+      decided_by: "actor-ui",
+    });
+    await expect(human.api.decide("appr-1", "deny")).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(human.api.decide("missing", "deny")).rejects.toMatchObject({
+      status: 404,
+    });
     expect((await human.api.approvals("approved")).length).toBe(2);
     expect((await human.api.approvals("pending")).length).toBe(0);
   });
@@ -261,7 +286,12 @@ describe("mockFetch", () => {
     );
     expect((await f("http://m/api/v1/projects", { method: "DELETE", headers })).status).toBe(405);
     expect(
-      (await f("http://m/api/v1/approvals/appr-1/other", { method: "POST", headers })).status,
+      (
+        await f("http://m/api/v1/approvals/appr-1/other", {
+          method: "POST",
+          headers,
+        })
+      ).status,
     ).toBe(404);
     // A Request object carries its own headers.
     expect((await f(new Request("http://m/api/v1/agents", { headers }))).status).toBe(200);

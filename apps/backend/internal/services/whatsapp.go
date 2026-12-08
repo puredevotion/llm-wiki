@@ -9,6 +9,7 @@ import (
 	"unicode/utf16"
 
 	"llm-wiki/apps/backend/internal/clients/whatsapp"
+	"llm-wiki/apps/backend/internal/domain"
 )
 
 // ErrInvalidWhatsAppMessage means the recipient or text is empty or too long.
@@ -39,6 +40,15 @@ type CredentialSource interface {
 type WhatsAppMessage struct {
 	whatsapp.Message
 	Untrusted bool `json:"untrusted"`
+	// Direction (in or out) and Person (the matched person id) are set for stored messages.
+	Direction string `json:"direction,omitempty"`
+	Person    string `json:"person,omitempty"`
+}
+
+// MessageStore is the message store as WhatsAppService uses it (MessageService).
+type MessageStore interface {
+	Query(ctx context.Context, f domain.MessageFilter) ([]*domain.Message, error)
+	RecordSent(ctx context.Context, channel, chat, text string) error
 }
 
 // WhatsAppInbox is a batch of inbound messages.
@@ -68,6 +78,8 @@ type WhatsAppService struct {
 	newClient func(url, token string) (WhatsAppBridge, error)
 	now       func() time.Time
 
+	store MessageStore
+
 	mu     sync.Mutex
 	max    int
 	window time.Duration
@@ -81,6 +93,13 @@ func NewWhatsAppService(creds CredentialSource) *WhatsAppService {
 		creds: creds, now: time.Now, max: 6, window: time.Minute,
 		newClient: func(url, token string) (WhatsAppBridge, error) { return whatsapp.New(url, token) },
 	}
+}
+
+// WithMessages makes the service read inbound messages from the message store instead of
+// the bridge, and record what it sends there. The contact poller is then what feeds the store.
+func (s *WhatsAppService) WithMessages(m MessageStore) *WhatsAppService {
+	s.store = m
+	return s
 }
 
 // WithSendLimit sets the maximum number of sends per window.
@@ -134,8 +153,75 @@ func (s *WhatsAppService) Pairing(ctx context.Context) (*WhatsAppPairing, error)
 	return out, nil
 }
 
-// Messages returns recent inbound messages, flagged untrusted.
+// ErrNoMessageStore means a text search needs the message store, which is not set up.
+var ErrNoMessageStore = errors.New("whatsapp: message search needs the message store")
+
+// Messages returns recent inbound messages, flagged untrusted: from the message store when
+// there is one, else straight from the bridge.
 func (s *WhatsAppService) Messages(ctx context.Context, since time.Time, chat string, limit int) (*WhatsAppInbox, error) {
+	return s.MessagesMatching(ctx, since, chat, "", limit)
+}
+
+func clampMessageLimit(limit int) int {
+	if limit <= 0 {
+		return whatsappDefaultLimit
+	}
+	if limit > whatsappMaxLimit {
+		return whatsappMaxLimit
+	}
+	return limit
+}
+
+// MessagesMatching is Messages with a text filter: every word of query must occur in the
+// message (prefix match). It needs the message store.
+func (s *WhatsAppService) MessagesMatching(ctx context.Context, since time.Time, chat, query string, limit int) (*WhatsAppInbox, error) {
+	if s.store == nil {
+		if strings.TrimSpace(query) != "" {
+			return nil, ErrNoMessageStore
+		}
+		return s.BridgeMessages(ctx, since, chat, limit)
+	}
+	// The store has no bridge to ask, but an unpaired or unconfigured connector must still say so.
+	if _, err := s.bridge(ctx); err != nil {
+		return nil, err
+	}
+	limit = clampMessageLimit(limit)
+	f := domain.MessageFilter{Channel: domain.MessageWhatsApp, Chat: chat, Query: query, Limit: limit + 1}
+	if !since.IsZero() {
+		f.Since, f.Oldest = &since, true
+	}
+	got, err := s.store.Query(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	out := &WhatsAppInbox{Untrusted: true, Notice: WhatsAppUntrustedNotice, Messages: make([]WhatsAppMessage, 0, limit)}
+	if f.Oldest {
+		if len(got) > limit {
+			got, out.More = got[:limit], true
+		}
+	} else {
+		// Newest limit, listed oldest first.
+		if len(got) > limit {
+			got = got[:limit]
+		}
+		for i, j := 0, len(got)-1; i < j; i, j = i+1, j-1 {
+			got[i], got[j] = got[j], got[i]
+		}
+	}
+	for _, m := range got {
+		out.Messages = append(out.Messages, WhatsAppMessage{
+			Message:   whatsapp.Message{ID: m.ExternalID, Chat: m.ChatID, Sender: m.Sender, Time: m.SentAt, Received: m.ReceivedAt, Text: m.Text},
+			Untrusted: true, Direction: m.Direction, Person: m.SenderActorID,
+		})
+	}
+	if out.More && len(got) > 0 {
+		out.NextSince = got[len(got)-1].ReceivedAt
+	}
+	return out, nil
+}
+
+// BridgeMessages asks the bridge for its buffered inbound messages (the contact poller's source).
+func (s *WhatsAppService) BridgeMessages(ctx context.Context, since time.Time, chat string, limit int) (*WhatsAppInbox, error) {
 	if limit <= 0 {
 		limit = whatsappDefaultLimit
 	}
@@ -197,6 +283,9 @@ func (s *WhatsAppService) Send(ctx context.Context, to, text string) error {
 		return err
 	}
 	err = b.Send(ctx, to, text)
+	if err == nil && s.store != nil {
+		_ = s.store.RecordSent(ctx, domain.MessageWhatsApp, to, text) // best effort: the message is out
+	}
 	// A send the bridge refused (bad recipient, not connected, its own rate limit) was never
 	// delivered: it must not use up the budget for approved sends that follow.
 	if errors.Is(err, whatsapp.ErrBadRequest) || errors.Is(err, whatsapp.ErrNotConnected) || errors.Is(err, whatsapp.ErrRateLimited) {

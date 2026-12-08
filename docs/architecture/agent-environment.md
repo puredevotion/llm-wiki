@@ -21,7 +21,7 @@ agent (via OpenRouter) --MCP /mcp--> Go backend --> connector adapters
 2. **Scheduler.** Task table, cron/one-shot, run history, retries, idempotency, rate and spend limits, kill switch.
 3. **Home Assistant.** Read states/history; allowlisted service calls; config write path with check, git commit, rollback; hard-deny entity list.
 4. **Gmail.** OAuth for thijsbaars.nl; `gmail.readonly` first, then `gmail.compose`; label-scoped visibility; drafts allowed, send needs approval by default.
-5. **WhatsApp.** Baileys sidecar (secondary number); ingest messages into the knowledge base; send is draft plus approval, rate-limited.
+5. **WhatsApp.** Baileys sidecar (secondary number); incoming messages are stored and their authors become people (ADR 0009); send is draft plus approval, rate-limited.
 6. **Agent runtime.** Agent definitions (role, allowed tools, schedule, model on OpenRouter), dry-run mode, run/approval dashboard in web and Android clients.
 
 ## Phase 1 design
@@ -76,3 +76,13 @@ LadybugDB defaults claim 80% of system RAM and reserve an 8 TB mmap, which can f
 | `KBASE_GRAPH_MAX_DB_MB` | 2048 |
 
 Also set `GOMEMLIMIT` (for example `256MiB`) and a service memory cap (`MemoryMax=` in systemd) so the Go heap and cgo allocations stay bounded. `kbase-server` refuses to start with the default or empty `KBASE_AGENT_TOKEN` unless `APP_ENV=local`.
+
+
+## Data handling: messages
+
+WhatsApp and Signal messages (up to `KBASE_MESSAGES_MAX`, default 25000, both channels
+together) are stored in the `messages` table on the kbase persistent volume, with their
+text, sender, chat, direction and times, and no attachment bytes. The text is untrusted
+third-party content and is never logged. The owner can search them (`GET /api/v1/messages`)
+and purge a person or chat (`DELETE /api/v1/messages?sender=` or `?chat=`). Details and the
+limits of what the bridges provide are in [ADR 0009](adr/0009-contacts-and-message-store.md).

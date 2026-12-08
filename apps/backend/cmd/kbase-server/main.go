@@ -140,14 +140,16 @@ func run() error {
 	connectors.Register(connectorSvc)
 	waSvc := services.NewWhatsAppService(connectorSvc)
 	signalBridge := connectors.NewSignalBridge(connectorSvc.Credentials)
-	// Contact discovery: authors of incoming messages become people. When it runs it is the only
-	// reader of the Signal bridge (reading consumes there) and the agent reads from its inbox.
+	// Contact discovery and the message store. When it runs, the poller is the only reader of
+	// the Signal bridge (reading consumes there): it stores every message, creates a person for
+	// every new author, and the agent reads the stored messages. Sent messages are recorded too.
+	messageSvc := services.NewMessageService(sqlStore.Messages(), cfg.MessagesMax, cfg.OwnerNumber)
 	var contactPoller *services.ContactPoller
 	if cfg.ContactsPollInterval > 0 {
-		signalInbox := connectors.NewSignalInbox()
-		signalBridge.WithInbox(signalInbox)
+		waSvc.WithMessages(messageSvc)
+		signalBridge.WithRecorder(messageSvc)
 		contactSvc := services.NewContactService(sqlStore.Actors(), idSvc, cfg.OwnerNumber).WithLogger(logger)
-		contactPoller = services.NewContactPoller(contactSvc, waSvc, signalBridge, signalInbox).WithLogger(logger)
+		contactPoller = services.NewContactPoller(contactSvc, waSvc, signalBridge, messageSvc, cfg.OwnerNumber).WithLogger(logger)
 	}
 	server := rest.NewServer(cfg, logger, ingestion, searchSvc, syncSvc, idSvc, timeSvc, graphSvc).
 		WithAgents(agentSvc, gatewaySvc).
@@ -156,7 +158,11 @@ func run() error {
 		WithFeeds(companySvc, feedSvc).
 		WithConnectors(connectorSvc).
 		WithWhatsApp(waSvc).
-		WithSignal(signalBridge)
+		WithSignal(signalBridge).
+		WithMessages(messageSvc)
+	if contactPoller != nil {
+		server.WithSignalReader(services.NewSignalReader(messageSvc))
+	}
 	projector := services.NewProjector(outbox, timeSvc, graphStore.Graph(), agentSvc.Lookup, logger).
 		WithActors(sqlStore.Actors()).WithInterval(cfg.ProjectorInterval)
 	projectorDone := make(chan struct{})

@@ -49,6 +49,9 @@ type Config struct {
 	// OwnerNumber (KBASE_OWNER_NUMBER) is the owner's own number, never made a contact.
 	ContactsPollInterval time.Duration
 	OwnerNumber          string
+	// MessagesMax (KBASE_MESSAGES_MAX, default 25000) is how many WhatsApp and Signal messages
+	// are kept, both channels together; the oldest are pruned. The poller above fills the store.
+	MessagesMax int
 
 	// ProjectorInterval (KBASE_PROJECTOR_INTERVAL_MS) is how often the
 	// activity projector polls the domain-event outbox.
@@ -127,6 +130,7 @@ func FromEnv() Config {
 
 		ContactsPollInterval: time.Duration(envUintZero("KBASE_CONTACTS_POLL_SECONDS", 120)) * time.Second,
 		OwnerNumber:          envOrDefault("KBASE_OWNER_NUMBER", "+31638325884"),
+		MessagesMax:          int(envUint("KBASE_MESSAGES_MAX", 25000)),
 
 		ProjectorInterval: time.Duration(envUint("KBASE_PROJECTOR_INTERVAL_MS", 2000)) * time.Millisecond,
 	}

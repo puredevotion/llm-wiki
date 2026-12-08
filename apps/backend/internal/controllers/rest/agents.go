@@ -42,6 +42,9 @@ func (s *Server) mcpOptions() []mcpcontroller.Option {
 	if s.signalBridge != nil {
 		opts = append(opts, mcpcontroller.WithSignal(s.signalBridge))
 	}
+	if s.signalReader != nil {
+		opts = append(opts, mcpcontroller.WithSignalReader(s.signalReader))
+	}
 	if s.agents == nil || s.gateway == nil {
 		return opts
 	}

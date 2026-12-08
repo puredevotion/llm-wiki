@@ -181,6 +181,13 @@ func (s *ContactService) index(a *domain.Actor) {
 // Observe records the author of one message. channel is "whatsapp" or "signal"; id is a
 // WhatsApp JID or an E.164 number; name is the display name the channel knows (may be empty).
 func (s *ContactService) Observe(ctx context.Context, channel, id, name string) ContactOutcome {
+	_, out := s.ObserveActor(ctx, channel, id, name)
+	return out
+}
+
+// ObserveActor is Observe that also returns the id of the person the author is, or "" when the
+// author is not a tracked person (the owner, a group, an id without a number).
+func (s *ContactService) ObserveActor(ctx context.Context, channel, id, name string) (string, ContactOutcome) {
 	digits, ok, unresolvable := phoneDigits(id)
 	if !ok || digits == s.owner {
 		s.skipped.Add(1)
@@ -188,7 +195,7 @@ func (s *ContactService) Observe(ctx context.Context, channel, id, name string) 
 			s.unresolvable.Add(1)
 			s.log.Debug("contact without a phone number skipped", "channel", channel)
 		}
-		return ContactSkipped
+		return "", ContactSkipped
 	}
 	s.seen.Add(1)
 	number := "+" + digits
@@ -198,7 +205,7 @@ func (s *ContactService) Observe(ctx context.Context, channel, id, name string) 
 	defer s.mu.Unlock()
 	if err := s.refresh(ctx); err != nil {
 		s.log.Warn("contacts: cannot list people", "error", err)
-		return ContactSkipped
+		return "", ContactSkipped
 	}
 	actorID, found := s.byDigit[digits]
 	if !found {
@@ -216,11 +223,11 @@ func (s *ContactService) Observe(ctx context.Context, channel, id, name string) 
 		}
 		if err := s.create.CreateActor(ctx, a); err != nil {
 			s.log.Warn("contacts: cannot create person", "error", err)
-			return ContactSkipped
+			return "", ContactSkipped
 		}
 		s.index(a)
 		s.created.Add(1)
-		return ContactCreated
+		return a.ID, ContactCreated
 	}
 
 	cur := s.byID[actorID]
@@ -244,13 +251,13 @@ func (s *ContactService) Observe(ctx context.Context, channel, id, name string) 
 		}
 	}
 	if !changed {
-		return ContactKnown
+		return actorID, ContactKnown
 	}
 	if err := s.create.CreateActor(ctx, &next); err != nil {
 		s.log.Warn("contacts: cannot update person", "error", err)
-		return ContactKnown
+		return actorID, ContactKnown
 	}
 	s.index(&next)
 	s.updated.Add(1)
-	return ContactUpdated
+	return actorID, ContactUpdated
 }
