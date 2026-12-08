@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { useApp } from "../lib/app";
 import { useDirectory } from "../lib/directory";
+import { describeApproval, escapeHidden } from "../lib/approvalView";
 import type { Approval } from "../lib/schemas";
 import { useQuery } from "../lib/useQuery";
 import {
@@ -19,15 +20,73 @@ import {
   formatWhen,
 } from "../ui/kit";
 
-// Spaces and invisible characters an agent could use to push the real value out of sight
-// (for example a recipient behind a padded display name) are shown as \uXXXX escapes.
-const HIDDEN_CHARS =
-  /[\u0080-\u00a0\u00ad\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/g;
-
+// The raw arguments, with hidden characters made visible (see escapeHidden). Shown under
+// "Technical details"; the readable form comes from describeApproval.
 export function showArgs(args: unknown): string {
-  return (JSON.stringify(args, null, 2) ?? "").replace(
-    HIDDEN_CHARS,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  return escapeHidden(JSON.stringify(args, null, 2) ?? "");
+}
+
+function Request({ a }: { a: Approval }): React.JSX.Element {
+  const view = describeApproval(a.capability, a.args);
+  return (
+    <YStack gap="3">
+      <Text color="text" fontSize="5" fontWeight="600">
+        {view.title}
+      </Text>
+      {view.fields.length > 0 ? (
+        <dl
+          aria-label={`Request details of ${a.tool}`}
+          style={{ margin: 0, display: "grid", gap: 12 }}
+        >
+          {view.fields.map((f) => (
+            <div key={f.label}>
+              <dt style={{ fontSize: 13, color: "var(--textMuted)" }}>{f.label}</dt>
+              <dd style={{ margin: 0 }}>
+                {f.block ? (
+                  <blockquote
+                    style={{
+                      margin: "4px 0 0",
+                      padding: "8px 12px",
+                      borderLeft: "3px solid var(--border)",
+                      background: "var(--bgRaised)",
+                      color: "var(--text)",
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {f.value}
+                  </blockquote>
+                ) : (
+                  <Text color="text" style={{ overflowWrap: "anywhere" }}>
+                    {f.value}
+                  </Text>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {a.args !== undefined ? (
+        <details>
+          <summary>Technical details</summary>
+          <pre
+            aria-label={`Arguments of ${a.tool}`}
+            style={{
+              margin: "8px 0 0",
+              padding: 12,
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              borderRadius: 12,
+              background: "var(--bgRaised)",
+              color: "var(--text)",
+              fontSize: 13,
+            }}
+          >
+            {showArgs(a.args)}
+          </pre>
+        </details>
+      ) : null}
+    </YStack>
   );
 }
 
@@ -80,23 +139,7 @@ export function ApprovalsPanel(): React.JSX.Element {
           <Muted>requested by {directory.actorName(a.agent_id)}</Muted>
         </XStack>
         <Muted>capability {a.capability}</Muted>
-        {a.args !== undefined ? (
-          <pre
-            aria-label={`Arguments of ${a.tool}`}
-            style={{
-              margin: 0,
-              padding: 12,
-              whiteSpace: "pre-wrap",
-              overflowWrap: "anywhere",
-              borderRadius: 12,
-              background: "var(--bgRaised)",
-              color: "var(--text)",
-              fontSize: 13,
-            }}
-          >
-            {showArgs(a.args)}
-          </pre>
-        ) : null}
+        <Request a={a} />
         <Muted>
           Created {formatWhen(a.created_at)} ·{" "}
           {a.status === "pending"

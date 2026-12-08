@@ -498,6 +498,30 @@ describe("approvals", () => {
     expect(await within(history).findByText(/Failed when run \(error\)/)).toBeInTheDocument();
   });
 
+  it("shows a parked call in words and keeps the raw JSON under technical details", async () => {
+    renderApp({ hash: "#/approvals" });
+    const pending = await screen.findByRole("region", { name: "Pending approvals" });
+    expect(await within(pending).findByText("Send an email")).toBeInTheDocument();
+    const details = within(pending).getByLabelText("Request details of gmail.send");
+    expect(details).toHaveTextContent("landlord@example.com");
+    expect(details).toHaveTextContent("Rack delivery window");
+    expect(details).toHaveTextContent("Can we move the rack delivery to Friday?");
+    expect(details).not.toHaveTextContent('"subject"');
+    const raw = within(pending).getByLabelText("Arguments of gmail.send");
+    expect(raw).toHaveTextContent('"subject"');
+    expect(raw.closest("details")).not.toHaveAttribute("open");
+    expect(within(pending).getByText("Technical details")).toBeInTheDocument();
+    const history = await screen.findByRole("region", { name: "Decided approvals" });
+    expect(within(history).getByText("Send a WhatsApp message")).toBeInTheDocument();
+    expect(within(history).getByLabelText("Request details of whatsapp.send")).toHaveTextContent(
+      "Running late",
+    );
+    expect(within(history).getByText("Send a Signal message")).toBeInTheDocument();
+    expect(within(history).getByLabelText("Request details of kb.signal")).toHaveTextContent(
+      "+31000000001, +31000000002",
+    );
+  });
+
   it("shows the capability and makes hidden characters in arguments visible", async () => {
     renderApp({ hash: "#/approvals" });
     const pending = await screen.findByRole("region", { name: "Pending approvals" });
