@@ -230,3 +230,24 @@ func TestPing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A redirect is never followed: the token would be re-sent (in clear on an https to http hop on the
+// same host) and a 307/308 would replay a service call.
+func TestRefusesRedirects(t *testing.T) {
+	var followed bool
+	var srvURL string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/x" {
+			followed = true
+			return
+		}
+		http.Redirect(w, r, srvURL+"/x", http.StatusFound)
+	})
+	srvURL = c.base
+	if _, err := c.States(context.Background()); err == nil {
+		t.Fatal("a 302 must be an error")
+	}
+	if followed {
+		t.Fatal("redirect followed with the bearer token")
+	}
+}

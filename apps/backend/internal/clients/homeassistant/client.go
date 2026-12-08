@@ -53,9 +53,14 @@ func New(baseURL, token string) (*Client, error) {
 	return &Client{
 		base:  strings.TrimRight(u.String(), "/"),
 		token: token,
-		http:  &http.Client{Timeout: 15 * time.Second},
+		http:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: noRedirects},
 	}, nil
 }
+
+// noRedirects keeps every request on the configured Home Assistant: a 3xx is returned as is and
+// treated as an error, so the token is never re-sent elsewhere (or in clear after an https to http
+// hop) and a 307/308 never replays a service call.
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // Config is the subset of /api/config the knowledge base uses.
 type Config struct {
