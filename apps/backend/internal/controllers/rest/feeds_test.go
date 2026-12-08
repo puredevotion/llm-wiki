@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"llm-wiki/apps/backend/internal/domain"
 	"llm-wiki/apps/backend/internal/services"
@@ -18,7 +19,7 @@ type feedEnv struct {
 
 func newFeedEnv(t *testing.T) *feedEnv {
 	t.Helper()
-	base, _, _, _ := setupServer()
+	base, _, _, _ := setupServerWith([]*domain.Actor{{ID: "act_ann", Kind: "person", DisplayName: "Ann"}})
 	st := memory.NewStore()
 	audit := &flakyAudit{Audit: st.Audit()}
 	agents := services.NewAgentService(st.Agents(), "boot", services.WithHumanToken("owner"))
@@ -155,4 +156,41 @@ func TestFeedRoutesAreGuarded(t *testing.T) {
 		b, _ := json.Marshal(acts)
 		t.Fatalf("feed.imported not attributed: %s", b)
 	}
+}
+
+func TestTimelineRoutesListOnlyLinkedHumanEvents(t *testing.T) {
+	e := newFeedEnv(t)
+	ctx := context.Background()
+	day := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	proj := &domain.Project{ID: "proj_t", Name: "AI traineeship", Status: domain.ProjectActive, CreatedAt: day, UpdatedAt: day}
+	if err := e.st.Projects().Save(ctx, proj); err != nil {
+		t.Fatal(err)
+	}
+	save := func(id, title string, md map[string]any) {
+		at := day
+		if err := e.st.Timeline().Save(ctx, &domain.Event{ID: id, Kind: domain.EventMeeting, Title: title, StartsAt: &at, RecordedAt: day, Metadata: md}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("evt_s1", "Sessie 1", map[string]any{})
+	save("evt_log", "admin updated task", map[string]any{"domain_event_id": "d1", "type": "task.updated"})
+	l := domain.EventLink{EventID: "evt_s1", EntityID: "proj_t", OccurredAt: day}
+	if err := e.st.EventLinks().LinkProject(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	l.EntityID = "act_ann"
+	if err := e.st.EventLinks().LinkActor(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+
+	pe := decode[[]map[string]any](t, e.do(t, "GET", "/api/v1/projects/proj_t/events", "", http.StatusOK))
+	if len(pe) != 1 || pe[0]["id"] != "evt_s1" {
+		t.Fatalf("project timeline must hold the session and no technical log: %v", pe)
+	}
+	ae := decode[[]map[string]any](t, e.do(t, "GET", "/api/v1/actors/act_ann/events?limit=5", "", http.StatusOK))
+	if len(ae) != 1 || ae[0]["id"] != "evt_s1" {
+		t.Fatalf("actor timeline: %v", ae)
+	}
+	e.do(t, "GET", "/api/v1/actors/act_nope/events", "", http.StatusNotFound)
+	e.do(t, "GET", "/api/v1/actors/act_ann/events?limit=x", "", http.StatusOK)
 }

@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -34,6 +35,7 @@ func (s *Server) registerFeedRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/companies", s.guard(capCompaniesRead, s.listCompanies))
 	mux.HandleFunc("GET /api/v1/companies/{id}", s.guard(capCompaniesRead, s.getCompany))
 	mux.HandleFunc("GET /api/v1/projects/{id}/events", s.guard(capTimelineRead, s.projectEvents))
+	mux.HandleFunc("GET /api/v1/actors/{id}/events", s.guard(capTimelineRead, s.actorEvents))
 }
 
 // importFeed handles POST /api/v1/feeds/import (body: the feed payload,
@@ -97,4 +99,58 @@ func (s *Server) projectEvents(w http.ResponseWriter, r *http.Request) {
 		list = []*domain.Event{}
 	}
 	writeJSON(w, list)
+}
+
+// actorEvents handles GET /api/v1/actors/{id}/events?limit= : the timeline of a person (or team),
+// newest first. An id that is neither a known actor nor a team is a 404.
+func (s *Server) actorEvents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 {
+		limit = defaultEventLimit
+	}
+	known, err := s.knownActorOrTeam(r.Context(), id)
+	if err != nil {
+		s.logger.Error("failed to look up actor", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !known {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	list, err := s.feedSvc.ActorEvents(r.Context(), id, limit)
+	if err != nil {
+		s.taskError(w, err)
+		return
+	}
+	if list == nil {
+		list = []*domain.Event{}
+	}
+	writeJSON(w, list)
+}
+
+func (s *Server) knownActorOrTeam(ctx context.Context, id string) (bool, error) {
+	if s.idSvc == nil {
+		return true, nil
+	}
+	actors, err := s.idSvc.ListActors(ctx, 1000)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range actors {
+		if a.ID == id {
+			return true, nil
+		}
+	}
+	teams, err := s.idSvc.ListTeams(ctx, 1000)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range teams {
+		if t.ID == id {
+			return true, nil
+		}
+	}
+	return false, nil
 }

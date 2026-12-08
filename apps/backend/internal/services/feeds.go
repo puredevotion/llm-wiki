@@ -547,6 +547,16 @@ func (s *FeedImportService) syncGraph(ctx context.Context, e *domain.Event, proj
 	}
 }
 
+// ActorEvents returns the events linked to a person, newest first.
+func (s *FeedImportService) ActorEvents(ctx context.Context, actorID string, limit int) ([]*domain.Event, error) {
+	if limit <= 0 || limit > maxListSize {
+		limit = defaultCompanyEvents
+	}
+	return loadLinkedEvents(ctx, s.timeline, func() ([]domain.EventLink, error) {
+		return s.links.ActorEvents(ctx, actorID, limit)
+	})
+}
+
 // ProjectEvents returns the events linked to a project, newest first.
 func (s *FeedImportService) ProjectEvents(ctx context.Context, projectID string, limit int) ([]*domain.Event, error) {
 	if _, err := s.projects.Get(ctx, projectID); err != nil {

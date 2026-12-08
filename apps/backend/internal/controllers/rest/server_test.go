@@ -67,14 +67,14 @@ func (m *mockTopicRepo) FindByName(ctx context.Context, name string) (*domain.To
 }
 func (m *mockTopicRepo) Save(ctx context.Context, topic *domain.Topic) error { return nil }
 
-type mockActorRepo struct{}
+type mockActorRepo struct{ actors []*domain.Actor }
 
 func (m *mockActorRepo) FindByName(ctx context.Context, name string) (*domain.Actor, error) {
 	return nil, nil
 }
 func (m *mockActorRepo) Save(ctx context.Context, actor *domain.Actor) error { return nil }
 func (m *mockActorRepo) List(ctx context.Context, limit int) ([]*domain.Actor, error) {
-	return []*domain.Actor{}, nil
+	return append([]*domain.Actor{}, m.actors...), nil
 }
 
 type mockIdentityRepo struct{}
@@ -257,11 +257,16 @@ func TestRequestLogger(t *testing.T) {
 }
 
 func setupServer() (*Server, *mockOpRepo, *mockZettelSearchRepo, *services.SyncService) {
+	return setupServerWith(nil)
+}
+
+// setupServerWith is setupServer with a fixed set of known actors.
+func setupServerWith(actors []*domain.Actor) (*Server, *mockOpRepo, *mockZettelSearchRepo, *services.SyncService) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	opRepo := &mockOpRepo{ops: make(map[string]*domain.Operation)}
 	zettelRepo := &mockZettelSearchRepo{}
 	topicRepo := &mockTopicRepo{}
-	actorRepo := &mockActorRepo{}
+	actorRepo := &mockActorRepo{actors: actors}
 	identityRepo := &mockIdentityRepo{}
 	graphRepo := &mockGraphRepo{}
 	vRepo := &mockVectorRepo{}
