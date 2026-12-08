@@ -304,3 +304,30 @@ func TestReceiveEditedMessage(t *testing.T) {
 		t.Fatalf("%+v", msgs)
 	}
 }
+
+// GET /v1/receive consumes messages at the bridge, so a full batch of long messages must fit the
+// read limit, and one envelope that does not decode must not drop the others.
+func TestReceiveKeepsAFullBatch(t *testing.T) {
+	emoji := strings.Repeat("😀", MaxReceiveText)
+	var envs []map[string]any
+	for i := 0; i < maxReceiveMsgs; i++ {
+		envs = append(envs, map[string]any{"envelope": map[string]any{"sourceNumber": "+31600000001",
+			"dataMessage": map[string]any{"message": emoji, "quote": map[string]any{"text": emoji}}}})
+	}
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(envs)
+	}, "")
+	msgs, err := c.Receive(context.Background(), maxReceiveMsgs, 1)
+	if err != nil || len(msgs) != maxReceiveMsgs {
+		t.Fatalf("full batch lost: %d %v", len(msgs), err)
+	}
+	c = newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"envelope":{"sourceNumber":"+31600000001","dataMessage":{"message":"a"}}},{"envelope":{"timestamp":"bad"}},{"envelope":{"sourceNumber":"+31600000002","dataMessage":{"message":"b"}}}]`))
+	}, "")
+	msgs, err = c.Receive(context.Background(), 5, 1)
+	if err != nil || len(msgs) != 2 || msgs[1].Text != "b" {
+		t.Fatalf("one bad envelope dropped the batch: %+v %v", msgs, err)
+	}
+}

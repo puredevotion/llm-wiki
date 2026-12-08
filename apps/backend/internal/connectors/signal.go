@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -124,8 +125,11 @@ func (b *SignalBridge) Send(ctx context.Context, recipients []string, text strin
 	b.sends = append(b.sends, now)
 	b.mu.Unlock()
 	if err := c.Send(ctx, recipients, text); err != nil {
-		// Not delivered (rejected or bridge unreachable): give the slot back, so failed approved
-		// sends cannot use up the budget for the ones that follow.
+		if !signalNotSent(err, len(recipients)) {
+			return err // it may have gone out: the slot stays spent (the cap guards against a ban)
+		}
+		// Definitely not delivered: give the slot back, so failed approved sends cannot use up
+		// the budget for the ones that follow.
 		b.mu.Lock()
 		for i, t := range b.sends {
 			if t.Equal(now) {
@@ -137,4 +141,26 @@ func (b *SignalBridge) Send(ctx context.Context, recipients []string, text strin
 		return err
 	}
 	return nil
+}
+
+// signalNotSent reports whether a send error means the bridge certainly sent nothing: the
+// connection could not be made, or the bridge refused the request (auth, unknown route, too
+// large). A 400 means not sent only for a single recipient; with several, some may have received
+// it. Timeouts, cancellations, dropped connections and 5xx may follow a delivery.
+func signalNotSent(err error, recipients int) bool {
+	if errors.Is(err, signal.ErrBridgeUnreachable) {
+		return true
+	}
+	var se *signal.StatusError
+	if !errors.As(err, &se) {
+		return false
+	}
+	switch se.Code {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed,
+		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType:
+		return true
+	case http.StatusBadRequest:
+		return recipients == 1
+	}
+	return false
 }

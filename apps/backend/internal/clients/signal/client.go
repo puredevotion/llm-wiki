@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -35,7 +36,11 @@ const (
 
 // Limits.
 const (
-	maxJSON        = 1 << 20
+	maxJSON = 1 << 20
+	// maxReceiveJSON fits a full receive batch: the bridge has already dequeued what it returns,
+	// so a batch over the limit would be lost (100 envelopes of 2000 emoji plus quotes and
+	// previews come to several MiB).
+	maxReceiveJSON = 32 << 20
 	maxQR          = 256 << 10
 	MaxSendText    = 2000
 	MaxReceiveText = 2000
@@ -84,6 +89,15 @@ func New(baseURL, number, token string) (*Client, error) {
 // an error, so the message body and the bearer token are never re-sent to another location.
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
+// ErrBridgeUnreachable means the connection to the bridge could not be made, so the request never
+// reached it.
+var ErrBridgeUnreachable = errors.New("signal: bridge unreachable")
+
+// StatusError is a non-2xx answer from the bridge.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("signal: bridge returned status %d", e.Code) }
+
 func (c *Client) do(ctx context.Context, method, path string, body []byte, limit int64) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
@@ -104,11 +118,16 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, limit
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("signal: request cancelled: %w", ctx.Err())
 		}
-		return nil, errors.New("signal: bridge unreachable")
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return nil, ErrBridgeUnreachable
+		}
+		// Connected, but no answer (timeout, dropped connection): the bridge may have acted on it.
+		return nil, errors.New("signal: bridge did not answer")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, fmt.Errorf("signal: bridge returned status %d", resp.StatusCode)
+		return nil, &StatusError{Code: resp.StatusCode}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -224,16 +243,21 @@ func (c *Client) Receive(ctx context.Context, limit, waitSeconds int) ([]Message
 	q := url.Values{"timeout": {strconv.Itoa(waitSeconds)}, "max_messages": {strconv.Itoa(limit)},
 		"ignore_attachments": {"true"}, "ignore_stories": {"true"}, "ignore_avatars": {"true"}, "ignore_stickers": {"true"}}
 	path := fmt.Sprintf(ReceivePathFmt, url.PathEscape(c.number)) + "?" + q.Encode()
-	data, err := c.do(ctx, http.MethodGet, path, nil, maxJSON)
+	data, err := c.do(ctx, http.MethodGet, path, nil, maxReceiveJSON)
 	if err != nil {
 		return nil, err
 	}
-	var envs []envelope
-	if err := json.Unmarshal(data, &envs); err != nil {
+	var raws []json.RawMessage
+	if err := json.Unmarshal(data, &raws); err != nil {
 		return nil, errors.New("signal: unexpected response from bridge")
 	}
 	out := []Message{}
-	for _, e := range envs {
+	for _, raw := range raws {
+		// One by one: an envelope that does not decode must not drop the rest of the batch.
+		var e envelope
+		if json.Unmarshal(raw, &e) != nil {
+			continue
+		}
 		dm, editOf := e.Envelope.DataMessage, int64(0)
 		if dm == nil && e.Envelope.EditMessage != nil {
 			// An edit carries the corrected text; the original is named by its timestamp.

@@ -167,3 +167,81 @@ func TestSignalBridgeConfigErrorsAreConfigErrors(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A send that may already have gone out keeps its slot: the hourly cap protects the account from a
+// ban, so a timeout, a 5xx or a 400 for several recipients (partial delivery) counts as sent. Only
+// definite rejections give it back.
+func TestSignalBridgeKeepsTheSlotWhenTheSendMayHaveGoneOut(t *testing.T) {
+	var status atomic.Int32
+	var n int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&n, 1)
+		w.WriteHeader(int(status.Load()))
+	}))
+	t.Cleanup(srv.Close)
+	b := NewSignalBridge(creds(srv.URL))
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	ctx := context.Background()
+	two := []string{"+31600000001", "+31600000002"}
+	status.Store(http.StatusInternalServerError)
+	for i := 0; i < 4; i++ {
+		_ = b.Send(ctx, []string{"+31600000001"}, "x")
+	}
+	status.Store(http.StatusBadRequest)
+	for i := 0; i < 4; i++ {
+		_ = b.Send(ctx, two, "x")
+	}
+	// Definite rejections (single-recipient 400, 401) give the slot back.
+	_ = b.Send(ctx, []string{"+31600000001"}, "x")
+	status.Store(http.StatusUnauthorized)
+	_ = b.Send(ctx, []string{"+31600000001"}, "x")
+	status.Store(http.StatusCreated)
+	for i := 0; i < 2; i++ {
+		if err := b.Send(ctx, []string{"+31600000001"}, "x"); err != nil {
+			t.Fatalf("send %d: %v", i, err)
+		}
+	}
+	if err := b.Send(ctx, []string{"+31600000001"}, "x"); !errors.Is(err, ErrSignalRateLimited) {
+		t.Fatalf("sends that may have gone out must count: %v", err)
+	}
+}
+
+// A request that times out after the bridge got it keeps the slot.
+func TestSignalBridgeTimeoutKeepsTheSlot(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) }) // runs first: lets the handlers return before Close waits
+	b := NewSignalBridge(creds(srv.URL))
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	for i := 0; i < SignalSendsPerHour; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		_ = b.Send(ctx, []string{"+31600000001"}, "x")
+		cancel()
+	}
+	if err := b.Send(context.Background(), []string{"+31600000001"}, "x"); !errors.Is(err, ErrSignalRateLimited) {
+		t.Fatalf("timed-out sends must count: %v", err)
+	}
+}
+
+// A bridge that refuses the connection never got the message: the slot comes back.
+func TestSignalBridgeUnreachableGivesTheSlotBack(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	b := NewSignalBridge(creds(url))
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	for i := 0; i < SignalSendsPerHour+1; i++ {
+		if err := b.Send(context.Background(), []string{"+31600000001"}, "x"); err == nil || errors.Is(err, ErrSignalRateLimited) {
+			t.Fatalf("send %d: %v", i, err)
+		}
+	}
+}
