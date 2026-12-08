@@ -216,7 +216,7 @@ type NewTask struct {
 	ID               string            `json:"id,omitempty" jsonschema:"optional; generated when omitted"`
 	Title            string            `json:"title" jsonschema:"what needs doing"`
 	Notes            string            `json:"notes,omitempty" jsonschema:"optional longer notes"`
-	Status           domain.TaskStatus `json:"status,omitempty" jsonschema:"inbox (default), next, waiting, someday or done"`
+	Status           domain.TaskStatus `json:"status,omitempty" jsonschema:"inbox (default), next (to do), in_progress, waiting, someday or done"`
 	ProjectID        string            `json:"project_id,omitempty" jsonschema:"optional ID of the project this task belongs to"`
 	AssigneeActorID  string            `json:"assignee_actor_id,omitempty" jsonschema:"optional actor ID of who does it"`
 	WaitingOnActorID string            `json:"waiting_on_actor_id,omitempty" jsonschema:"optional actor ID this task is waiting on"`
@@ -234,7 +234,7 @@ type NewTask struct {
 type TaskPatch struct {
 	Title            *string            `json:"title,omitempty" jsonschema:"new title"`
 	Notes            *string            `json:"notes,omitempty" jsonschema:"new notes"`
-	Status           *domain.TaskStatus `json:"status,omitempty" jsonschema:"inbox, next, waiting, someday or done"`
+	Status           *domain.TaskStatus `json:"status,omitempty" jsonschema:"inbox, next (to do), in_progress, waiting, someday or done"`
 	ProjectID        *string            `json:"project_id,omitempty" jsonschema:"project ID; empty string removes the task from its project"`
 	AssigneeActorID  *string            `json:"assignee_actor_id,omitempty" jsonschema:"actor ID; empty string clears"`
 	WaitingOnActorID *string            `json:"waiting_on_actor_id,omitempty" jsonschema:"actor ID; empty string clears"`
@@ -266,7 +266,7 @@ func (s *TaskService) Create(ctx context.Context, in NewTask) (*domain.Task, err
 		in.Status = domain.TaskInbox
 	}
 	if !in.Status.Valid() {
-		return nil, invalid("status must be one of inbox, next, waiting, someday, done")
+		return nil, invalid("status must be one of inbox, next, in_progress, waiting, someday, done")
 	}
 	haList, err := normalizeHAList(in.HAList)
 	if err != nil {
@@ -327,7 +327,7 @@ func (s *TaskService) Get(ctx context.Context, id string) (*domain.Task, error) 
 
 func (s *TaskService) List(ctx context.Context, q TaskQuery) ([]*domain.Task, error) {
 	if q.Status != "" && !q.Status.Valid() {
-		return nil, invalid("status must be one of inbox, next, waiting, someday, done")
+		return nil, invalid("status must be one of inbox, next, in_progress, waiting, someday, done")
 	}
 	before, err := parseTime("due_before", q.DueBefore)
 	if err != nil {
@@ -393,7 +393,7 @@ func (s *TaskService) Update(ctx context.Context, id string, patch TaskPatch) (*
 	if patch.Status != nil {
 		status = *patch.Status
 		if !status.Valid() {
-			return nil, invalid("status must be one of inbox, next, waiting, someday, done")
+			return nil, invalid("status must be one of inbox, next, in_progress, waiting, someday, done")
 		}
 	}
 	if patch.Position != nil && math.IsNaN(*patch.Position) {
@@ -430,7 +430,7 @@ func (s *TaskService) Update(ctx context.Context, id string, patch TaskPatch) (*
 // column, fractions floored), renumbering the affected columns to 0..n-1.
 func (s *TaskService) Move(ctx context.Context, id string, status domain.TaskStatus, position float64) (*domain.Task, error) {
 	if !status.Valid() {
-		return nil, invalid("status must be one of inbox, next, waiting, someday, done")
+		return nil, invalid("status must be one of inbox, next, in_progress, waiting, someday, done")
 	}
 	if math.IsNaN(position) {
 		return nil, invalid("position must be a number")

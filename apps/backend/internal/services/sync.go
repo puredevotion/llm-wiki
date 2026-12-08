@@ -123,7 +123,7 @@ func (s *SyncService) applyZettelOp(ctx context.Context, op *domain.Operation) e
 	if err := json.Unmarshal(op.Payload, &z); err != nil {
 		return fmt.Errorf("invalid zettel payload: %w", err)
 	}
-	
+
 	z.ID = op.EntityID
 	z.UpdatedAt = time.Now()
 	if z.CreatedAt.IsZero() {

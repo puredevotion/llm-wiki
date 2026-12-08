@@ -37,12 +37,12 @@ func TestSearchService(t *testing.T) {
 		results: []*domain.Zettel{{ID: "z1", Title: "Keyword Match", Body: "Match body", Lifecycle: "zettel"}},
 	}
 	zRepo.fail = false
-	
+
 	vRepo := &mockVectorRepo{
 		ids: []string{"z1", "z2"},
 	}
 	embeds := &mockEmbeddingsClient{}
-	
+
 	service := NewSearchService(zRepo, vRepo, embeds)
 	ctx := context.Background()
 

@@ -349,6 +349,10 @@ func TestTaskMoveSemantics(t *testing.T) {
 	if again := move(x.ID, domain.TaskDone, 0); again.CompletedAt == nil || !again.CompletedAt.Equal(taskNow) {
 		t.Fatalf("stay done keeps completed_at: %+v", again)
 	}
+	if ip := move(x.ID, domain.TaskInProgress, 0); ip.Status != domain.TaskInProgress || ip.CompletedAt != nil {
+		t.Fatalf("in progress: %+v", ip)
+	}
+	move(x.ID, domain.TaskDone, 0)
 	back := move(x.ID, domain.TaskSomeday, 0)
 	if back.CompletedAt != nil || back.Status != domain.TaskSomeday {
 		t.Fatalf("reopen: %+v", back)
@@ -516,6 +520,7 @@ func TestOverview(t *testing.T) {
 	e.task(t, NewTask{Title: "today-late", Status: domain.TaskWaiting, DueAt: "2026-12-06T23:59:59Z"})
 	e.task(t, NewTask{Title: "tomorrow", Status: domain.TaskNext, DueAt: "2026-12-07T00:00:00Z"})
 	e.task(t, NewTask{Title: "done-overdue", Status: domain.TaskDone, DueAt: "2026-12-01T00:00:00Z"})
+	e.task(t, NewTask{Title: "started", Status: domain.TaskInProgress})
 	e.task(t, NewTask{Title: "inbox1"})
 	e.task(t, NewTask{Title: "inbox2"})
 	actors := &fakeActors{list: []*domain.Actor{{ID: "1", Kind: "person"}, {ID: "2", Kind: "agent"}, {ID: "3", Kind: "person"}}}
@@ -525,7 +530,7 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Overview{
-		Counts:           OverviewCounts{Inbox: 2, Next: 3, Waiting: 1, Someday: 0, Done: 1, Projects: 2, People: 2},
+		Counts:           OverviewCounts{Inbox: 2, Next: 3, InProgress: 1, Waiting: 1, Someday: 0, Done: 1, Projects: 2, People: 2},
 		PendingApprovals: 4, OverdueTasks: 1, DueToday: 2, InboxCount: 2,
 	}
 	if got != want {

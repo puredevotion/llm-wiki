@@ -24,15 +24,17 @@ type TaskStatus string
 
 const (
 	TaskInbox   TaskStatus = "inbox"
-	TaskNext    TaskStatus = "next"
+	TaskNext    TaskStatus = "next" // shown as "To do"
 	TaskWaiting TaskStatus = "waiting"
 	TaskSomeday TaskStatus = "someday"
 	TaskDone    TaskStatus = "done"
+	// TaskInProgress is work that has been started. It is an open status like next.
+	TaskInProgress TaskStatus = "in_progress"
 )
 
 // TaskStatuses lists every status in board order.
 func TaskStatuses() []TaskStatus {
-	return []TaskStatus{TaskInbox, TaskNext, TaskWaiting, TaskSomeday, TaskDone}
+	return []TaskStatus{TaskInbox, TaskNext, TaskInProgress, TaskWaiting, TaskSomeday, TaskDone}
 }
 
 // Valid reports whether s is a known task status.

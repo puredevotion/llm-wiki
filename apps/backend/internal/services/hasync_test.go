@@ -482,6 +482,37 @@ func TestCompletedSyncsBothWays(t *testing.T) {
 	}
 }
 
+// In progress is an open status: it syncs as needs_action, moving into or out of it never calls
+// HA, and an HA-side edit does not reset it to next.
+func TestInProgressStaysOpenAndIsNotResetByHA(t *testing.T) {
+	e := newSyncEnv(t)
+	tk := e.task(t, NewTask{Title: "Dishes", Status: domain.TaskNext, HAList: list})
+	e.run(t)
+	e.taskNow = syncT0.Add(-10 * time.Minute)
+	ip := domain.TaskInProgress
+	if _, err := e.tasks.Update(context.Background(), tk.ID, TaskPatch{Status: &ip}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(e.ha.calls)
+	e.run(t)
+	if len(e.ha.calls) != before {
+		t.Errorf("moving to in progress must not call HA: %v", e.ha.calls[before:])
+	}
+	if it := e.ha.todos[list][0]; it.Status != homeassistant.TodoNeedsAction {
+		t.Fatalf("HA status: %+v", it)
+	}
+	e.ha.setTodo(list, "u1", func(it *homeassistant.TodoItem) { it.Description = "from HA" })
+	e.run(t)
+	if got := e.getTask(t, tk.ID); got.Status != domain.TaskInProgress {
+		t.Fatalf("an HA edit reset the status: %+v", got)
+	}
+	e.ha.setTodo(list, "u1", func(it *homeassistant.TodoItem) { it.Status = homeassistant.TodoCompleted })
+	e.run(t)
+	if got := e.getTask(t, tk.ID); got.Status != domain.TaskDone {
+		t.Fatalf("completing in HA must finish an in-progress task: %+v", got)
+	}
+}
+
 func TestConflictKBaseWinsWhateverTheClocks(t *testing.T) {
 	// Whether the kbase edit is older or newer than the moment the sync observes HA, kbase wins:
 	// Home Assistant has no modified time, so there is no later change to pick.

@@ -144,10 +144,10 @@ func (s *IngestionService) IngestSummary(ctx context.Context, payload domain.Sum
 
 	// 4. Create Source
 	source := &domain.Source{
-		ID:          fmt.Sprintf("src_%d", time.Now().UnixNano()),
-		Kind:        "conversation",
-		Title:       fmt.Sprintf("Conversation Summary: %s", payload.Project),
-		CapturedAt:  time.Now(),
+		ID:         fmt.Sprintf("src_%d", time.Now().UnixNano()),
+		Kind:       "conversation",
+		Title:      fmt.Sprintf("Conversation Summary: %s", payload.Project),
+		CapturedAt: time.Now(),
 		Metadata: map[string]any{
 			"project":      payload.Project,
 			"participants": payload.Participants,

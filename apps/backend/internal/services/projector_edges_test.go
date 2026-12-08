@@ -79,11 +79,11 @@ func TestProjectGraphBranches(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	cases := []*domain.DomainEvent{
-		{ID: "n1", Type: domain.EventAgentToolCalled, OccurredAt: at, Payload: payload(map[string]any{"tool": "t"})},                                      // no actor, no request id
-		{ID: "n2", Type: domain.EventApprovalDecided, SubjectID: "ap", OccurredAt: at, Payload: payload(map[string]any{"decision": "denied"})},           // no actor
+		{ID: "n1", Type: domain.EventAgentToolCalled, OccurredAt: at, Payload: payload(map[string]any{"tool": "t"})},                                        // no actor, no request id
+		{ID: "n2", Type: domain.EventApprovalDecided, SubjectID: "ap", OccurredAt: at, Payload: payload(map[string]any{"decision": "denied"})},              // no actor
 		{ID: "n3", Type: domain.EventApprovalExecuted, ActorID: "owner", SubjectID: "ap", OccurredAt: at, Payload: payload(map[string]any{"result": "ok"})}, // no requester
-		{ID: "n4", Type: domain.EventAgentCreated, SubjectID: "ag", OccurredAt: at, Payload: payload(map[string]any{"kind": "human"})},                    // no name, no creator
-		{ID: "n5", Type: domain.EventKnowledgeIngested, SubjectID: "z", OccurredAt: at},                                                                   // minimal ingestion
+		{ID: "n4", Type: domain.EventAgentCreated, SubjectID: "ag", OccurredAt: at, Payload: payload(map[string]any{"kind": "human"})},                      // no name, no creator
+		{ID: "n5", Type: domain.EventKnowledgeIngested, SubjectID: "z", OccurredAt: at},                                                                     // minimal ingestion
 	}
 	for _, c := range cases {
 		if err := e.p.Project(ctx, c); err != nil {

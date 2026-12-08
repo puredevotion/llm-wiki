@@ -1,8 +1,8 @@
 package mcp
 
 import (
-	"log/slog"
 	"io"
+	"log/slog"
 	"testing"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -12,7 +12,7 @@ import (
 func TestToolRegistration(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test", Version: "1.0"}, nil)
-	
+
 	t.Run("Register Ingest", func(t *testing.T) {
 		registerIngestTool(server, logger, nil, "token")
 	})

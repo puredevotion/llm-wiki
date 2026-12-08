@@ -15,13 +15,14 @@ type PendingApprovalsFunc func(ctx context.Context) (int, error)
 // OverviewCounts is the counts block of the overview. JSON is the REST
 // contract.
 type OverviewCounts struct {
-	Inbox    int `json:"inbox"`
-	Next     int `json:"next"`
-	Waiting  int `json:"waiting"`
-	Someday  int `json:"someday"`
-	Done     int `json:"done"`
-	Projects int `json:"projects"`
-	People   int `json:"people"`
+	Inbox      int `json:"inbox"`
+	Next       int `json:"next"`
+	InProgress int `json:"in_progress"`
+	Waiting    int `json:"waiting"`
+	Someday    int `json:"someday"`
+	Done       int `json:"done"`
+	Projects   int `json:"projects"`
+	People     int `json:"people"`
 }
 
 // Overview is the dashboard summary served at GET /api/v1/overview. Day
@@ -56,7 +57,7 @@ const maxActors = 100000
 func (s *OverviewService) Overview(ctx context.Context) (Overview, error) {
 	var o Overview
 	for status, dst := range map[domain.TaskStatus]*int{
-		domain.TaskInbox: &o.Counts.Inbox, domain.TaskNext: &o.Counts.Next, domain.TaskWaiting: &o.Counts.Waiting,
+		domain.TaskInbox: &o.Counts.Inbox, domain.TaskNext: &o.Counts.Next, domain.TaskInProgress: &o.Counts.InProgress, domain.TaskWaiting: &o.Counts.Waiting,
 		domain.TaskSomeday: &o.Counts.Someday, domain.TaskDone: &o.Counts.Done,
 	} {
 		n, err := s.tasks.Count(ctx, repositories.TaskFilter{Status: status})

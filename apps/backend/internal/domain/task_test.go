@@ -12,8 +12,18 @@ func TestStatusValidation(t *testing.T) {
 			t.Errorf("%s must be valid", s)
 		}
 	}
-	if len(TaskStatuses()) != 5 || TaskStatuses()[0] != TaskInbox || TaskStatuses()[4] != TaskDone {
-		t.Errorf("board order: %v", TaskStatuses())
+	want := []TaskStatus{TaskInbox, TaskNext, TaskInProgress, TaskWaiting, TaskSomeday, TaskDone}
+	if got := TaskStatuses(); len(got) != len(want) {
+		t.Fatalf("board order: %v", got)
+	} else {
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("board order: %v, want %v", got, want)
+			}
+		}
+	}
+	if TaskInProgress != "in_progress" {
+		t.Errorf("stored value: %q", TaskInProgress)
 	}
 	for _, s := range []TaskStatus{"", "bogus", "Inbox"} {
 		if s.Valid() {

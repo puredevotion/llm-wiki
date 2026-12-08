@@ -54,7 +54,7 @@ func (failAgents) List(context.Context) ([]*domain.Agent, error) { return nil, e
 func (failAgents) FindByTokenHash(context.Context, string) (*domain.Agent, error) {
 	return nil, errBoom
 }
-func (failAgents) Save(context.Context, *domain.Agent) error     { return errBoom }
+func (failAgents) Save(context.Context, *domain.Agent) error { return errBoom }
 func (failAgents) SetStatus(context.Context, string, domain.AgentStatus) (bool, error) {
 	return false, errBoom
 }

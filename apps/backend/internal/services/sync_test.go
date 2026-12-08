@@ -157,7 +157,7 @@ func TestSyncService(t *testing.T) {
 	t.Run("Existing Operation Idempotency", func(t *testing.T) {
 		op := &domain.Operation{ID: "existing1", Status: domain.OperationApplied}
 		opRepo.Save(ctx, op)
-		
+
 		batch := domain.SyncBatch{
 			Operations: []domain.Operation{{ID: "existing1"}},
 		}

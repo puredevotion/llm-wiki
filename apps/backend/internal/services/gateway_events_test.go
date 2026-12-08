@@ -73,7 +73,9 @@ func TestRecordWithoutAgentEmitsNothing(t *testing.T) {
 
 type failingPublisher struct{}
 
-func (failingPublisher) Publish(context.Context, *domain.DomainEvent) error { return errors.New("outbox down") }
+func (failingPublisher) Publish(context.Context, *domain.DomainEvent) error {
+	return errors.New("outbox down")
+}
 
 func TestRecordIsAtomicWithItsEvent(t *testing.T) {
 	g, st, _ := newGateway(t)

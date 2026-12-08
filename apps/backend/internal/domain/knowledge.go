@@ -29,17 +29,17 @@ type Source struct {
 
 // Zettel represents an atomic note.
 type Zettel struct {
-	ID         string
-	Title      string
-	Body       string
-	Lifecycle  string // ephemeral, project, evergreen
-	Status     string // inbox, active, archived, superseded
-	CreatedBy  string // Actor ID
-	ValidFrom  *time.Time
-	ValidTo    *time.Time
+	ID          string
+	Title       string
+	Body        string
+	Lifecycle   string // ephemeral, project, evergreen
+	Status      string // inbox, active, archived, superseded
+	CreatedBy   string // Actor ID
+	ValidFrom   *time.Time
+	ValidTo     *time.Time
 	ReviewAfter *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Topic represents a knowledge area.

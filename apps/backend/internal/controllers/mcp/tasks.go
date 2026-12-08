@@ -72,7 +72,7 @@ type ManageTaskInput struct {
 	ID               string   `json:"id,omitempty" jsonschema:"create only: optional task ID, generated when omitted"`
 	Title            string   `json:"title,omitempty" jsonschema:"required for create; new title for update"`
 	Notes            string   `json:"notes,omitempty" jsonschema:"create and update: longer notes"`
-	Status           string   `json:"status,omitempty" jsonschema:"create: inbox (default), next, waiting, someday or done; update and move: the status to put the task in"`
+	Status           string   `json:"status,omitempty" jsonschema:"create: inbox (default), next (to do), in_progress, waiting, someday or done; update and move: the status to put the task in"`
 	ProjectID        string   `json:"project_id,omitempty" jsonschema:"create and update: ID of the project the task belongs to"`
 	AssigneeActorID  string   `json:"assignee_actor_id,omitempty" jsonschema:"create and update: actor ID of who does the task"`
 	WaitingOnActorID string   `json:"waiting_on_actor_id,omitempty" jsonschema:"create and update: actor ID the task is waiting on"`
@@ -91,7 +91,7 @@ type ManageTaskOutput struct {
 
 type ListTasksInput struct {
 	Token     string `json:"token,omitempty" jsonschema:"optional agent api token; not needed when the request carries a Bearer header"`
-	Status    string `json:"status,omitempty" jsonschema:"optional filter: inbox, next, waiting, someday or done"`
+	Status    string `json:"status,omitempty" jsonschema:"optional filter: inbox, next (to do), in_progress, waiting, someday or done"`
 	ProjectID string `json:"project_id,omitempty" jsonschema:"optional filter: only tasks of this project ID"`
 	Assignee  string `json:"assignee,omitempty" jsonschema:"optional filter: only tasks assigned to this actor ID"`
 	DueBefore string `json:"due_before,omitempty" jsonschema:"optional filter: RFC3339 time; only tasks due before it"`
@@ -115,7 +115,7 @@ func registerTaskTools(server *mcpsdk.Server, o options, agentToken string) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.manage_task",
 		Annotations: toolAnnotations("Manage tasks and todos", false),
-		Description: "Create and change tasks (GTD: inbox, next, waiting, someday, done). Actions: create (needs title; optional status, project_id, assignee_actor_id, waiting_on_actor_id, context, due_at, scheduled_at, notes), update (needs task_id; set fields, or name them in clear to empty them), move (needs task_id and status; optional position), complete (needs task_id), get (needs task_id). Returns the task and a status.",
+		Description: "Create and change tasks (GTD: inbox, next = to do, in_progress, waiting, someday, done). Actions: create (needs title; optional status, project_id, assignee_actor_id, waiting_on_actor_id, context, due_at, scheduled_at, notes), update (needs task_id; set fields, or name them in clear to empty them), move (needs task_id and status; optional position), complete (needs task_id), get (needs task_id). Returns the task and a status.",
 	}, manageTaskHandler(o.tasks, agentToken))
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb.list_tasks",
