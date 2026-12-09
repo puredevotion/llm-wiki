@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -93,6 +94,10 @@ func direction(sender, owner string) string {
 // FromWhatsApp maps a bridge message. The bridge reports no chat name, quoted message or
 // attachment, so those stay empty.
 func FromWhatsApp(m whatsapp.Message, ownerNumber string) *domain.Message {
+	// A bridge that leaves the sender empty in a one-to-one chat means the chat partner wrote it.
+	if m.Sender == "" && !strings.HasSuffix(m.Chat, "@g.us") {
+		m.Sender = m.Chat
+	}
 	return &domain.Message{
 		Channel: domain.MessageWhatsApp, ExternalID: m.ID, ChatID: m.Chat, Sender: m.Sender,
 		Direction: direction(m.Sender, ownerNumber), SentAt: m.Time, ReceivedAt: m.Received, Text: m.Text,

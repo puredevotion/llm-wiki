@@ -23,6 +23,11 @@ describe("toInbound", () => {
     });
   });
 
+  it("uses the chat as sender when Baileys gives an empty participant (direct chat)", () => {
+    const m = msg({ key: { remoteJid: "31612345678@s.whatsapp.net", participant: "", id: "M1", fromMe: false } });
+    expect(toInbound(m, "notify", NOW)?.sender).toBe("31612345678@s.whatsapp.net");
+  });
+
   it("accepts messages delivered from the offline queue (append)", () => {
     // Baileys upserts messages that arrived while the bridge was offline with type "append"
     // and has already sent the delivery receipt, so WhatsApp never sends them again.

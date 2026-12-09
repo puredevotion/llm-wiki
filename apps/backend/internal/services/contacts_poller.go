@@ -17,7 +17,9 @@ const (
 	pollerSignalEvery    = 10 * time.Second
 	pollerSignalLongPoll = 5
 	pollerBackoff        = 30 * time.Second
-	pollerMaxPending     = 1000
+	// The bridge keeps up to three days; a restart re-reads them (storing is idempotent).
+	pollerWhatsAppBackfill = 72 * time.Hour
+	pollerMaxPending       = 1000
 )
 
 // WhatsAppFeed is the bridge side of WhatsAppService: non-consuming, read by cursor.
@@ -55,7 +57,7 @@ type ContactPoller struct {
 
 // NewContactPoller returns a poller; wa or sig may be nil to leave that side off.
 func NewContactPoller(c *ContactService, wa WhatsAppFeed, sig SignalDrain, sink MessageSink, ownerNumber string) *ContactPoller {
-	return &ContactPoller{contacts: c, wa: wa, sig: sig, sink: sink, owner: ownerNumber, log: slog.Default(), cursor: time.Now()}
+	return &ContactPoller{contacts: c, wa: wa, sig: sig, sink: sink, owner: ownerNumber, log: slog.Default(), cursor: time.Now().Add(-pollerWhatsAppBackfill)}
 }
 
 // WithLogger sets the logger.
@@ -124,8 +126,8 @@ func (p *ContactPoller) pollWhatsApp(ctx context.Context) {
 		var newest time.Time
 		msgs := make([]*domain.Message, 0, len(in.Messages))
 		for _, m := range in.Messages {
-			actorID, _ := p.contacts.ObserveActor(ctx, "whatsapp", m.Sender, "")
 			dm := FromWhatsApp(m.Message, p.owner)
+			actorID, _ := p.contacts.ObserveActor(ctx, "whatsapp", dm.Sender, "")
 			dm.SenderActorID = actorID
 			msgs = append(msgs, dm)
 			if m.Received.After(newest) {

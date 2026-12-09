@@ -33,6 +33,17 @@ func TestFromWhatsAppMapsFieldsAndDirection(t *testing.T) {
 	}
 }
 
+func TestFromWhatsAppEmptySenderInDirectChatIsThePartner(t *testing.T) {
+	m := FromWhatsApp(whatsapp.Message{ID: "A", Chat: "31611307901@s.whatsapp.net", Text: "hoi"}, "+31638325884")
+	if m.Sender != "31611307901@s.whatsapp.net" || m.Direction != domain.MessageIn {
+		t.Fatalf("%+v", m)
+	}
+	g := FromWhatsApp(whatsapp.Message{ID: "B", Chat: "120363@g.us", Text: "hoi"}, "+31638325884")
+	if g.Sender != "" {
+		t.Fatalf("a group message without sender stays unknown: %+v", g)
+	}
+}
+
 func TestFromSignalMapsFieldsAndDirection(t *testing.T) {
 	ts := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC).UnixMilli()
 	m := FromSignal(signal.Message{From: "+31611111111", Name: "Jaap", Timestamp: ts, Text: "hi"}, "+31638325884")

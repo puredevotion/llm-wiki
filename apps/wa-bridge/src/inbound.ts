@@ -32,7 +32,7 @@ export function addressOf(key: MessageKeyLike): { chat: string; sender: string }
   }
   const group = remote.endsWith("@g.us");
   const chat = isLid(remote) ? (pn(key.remoteJidAlt) ?? remote) : remote;
-  let sender = key.participant ?? remote;
+  let sender = key.participant || remote;
   if (isLid(sender)) {
     sender = pn(group ? key.participantAlt : key.remoteJidAlt) ?? sender;
   }
