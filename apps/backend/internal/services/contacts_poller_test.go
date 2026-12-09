@@ -89,6 +89,23 @@ func TestPollWhatsAppStoresMessagesObservesAuthorsAndAdvancesCursor(t *testing.T
 	}
 }
 
+func TestPollWhatsAppNamesPeopleAfterTheirPushName(t *testing.T) {
+	s, repo, _ := newContactsUnderTest()
+	wa := &fakeWA{pages: []*WhatsAppInbox{
+		{Messages: []WhatsAppMessage{{Message: whatsapp.Message{ID: "1", Chat: "31612345678@s.whatsapp.net", Sender: "31612345678@s.whatsapp.net"}}}},
+		{Messages: []WhatsAppMessage{{Message: whatsapp.Message{ID: "2", Chat: "31612345678@s.whatsapp.net", Sender: "31612345678@s.whatsapp.net", SenderName: "Jaap de Vries"}}}},
+	}}
+	p := NewContactPoller(s, wa, nil, &fakeSink{}, ownerNum)
+	p.pollWhatsApp(context.Background())
+	if got := repo.actors["actor_tel_31612345678"].DisplayName; got != "+31612345678" {
+		t.Fatalf("no name yet, the number stands in: %q", got)
+	}
+	p.pollWhatsApp(context.Background())
+	if got := repo.actors["actor_tel_31612345678"].DisplayName; got != "Jaap de Vries" {
+		t.Fatalf("a later message names the person: %q", got)
+	}
+}
+
 func TestPollWhatsAppKeepsTheCursorWhenStoringFails(t *testing.T) {
 	s, _, _ := newContactsUnderTest()
 	start := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

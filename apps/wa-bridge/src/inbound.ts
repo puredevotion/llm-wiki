@@ -44,6 +44,16 @@ export interface UpsertedMessageLike {
   key: MessageKeyLike & { id?: string | null; fromMe?: boolean | null };
   messageTimestamp?: number | { toString(): string } | null;
   message?: proto.IMessage | null;
+  pushName?: string | null;
+}
+
+export const MAX_SENDER_NAME = 100;
+
+/** The sender's self-chosen name, without control characters and capped; undefined when empty. */
+function cleanName(raw: string | null | undefined): string | undefined {
+  // eslint-disable-next-line no-control-regex
+  const name = (raw ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_SENDER_NAME).trim();
+  return name || undefined;
 }
 
 /**
@@ -81,10 +91,12 @@ export function toInbound(m: UpsertedMessageLike, type: "notify" | "append", now
   if (type === "append" && (!Number.isFinite(ts) || ts <= 0 || nowSeconds - ts > MAX_APPEND_AGE_SECONDS)) {
     return null;
   }
+  const senderName = cleanName(m.pushName);
   return {
     id: m.key.id,
     chat: addr.chat,
     sender: addr.sender,
+    ...(senderName ? { senderName } : {}),
     timestamp: Number.isFinite(ts) && ts > 0 ? ts : nowSeconds,
     text,
     ...(editOf ? { editOf } : {}),

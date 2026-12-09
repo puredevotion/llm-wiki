@@ -71,10 +71,12 @@ type QR struct {
 
 // Message is one inbound message. Its content is untrusted.
 type Message struct {
-	ID     string    `json:"id"`
-	Chat   string    `json:"chat"`
-	Sender string    `json:"sender"`
-	Time   time.Time `json:"time"`
+	ID     string `json:"id"`
+	Chat   string `json:"chat"`
+	Sender string `json:"sender"`
+	// SenderName is the name the sender chose in WhatsApp (untrusted, may be empty).
+	SenderName string    `json:"sender_name,omitempty"`
+	Time       time.Time `json:"time"`
 	// Received is when the bridge got the message; since filters on it.
 	Received time.Time `json:"received,omitzero"`
 	Text     string    `json:"text"`

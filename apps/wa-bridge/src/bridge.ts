@@ -36,6 +36,8 @@ export interface StoredMessage {
   id: string;
   chat: string;
   sender: string;
+  /** The sender's own WhatsApp name (untrusted); absent when unknown. */
+  sender_name?: string;
   /** RFC 3339 time the message was sent. */
   time: string;
   /** RFC 3339 time the bridge received it (bridge clock); `since` filters on this. */
@@ -316,6 +318,7 @@ export class Bridge {
       id: m.id,
       chat: m.chat,
       sender: m.sender,
+      ...(m.senderName ? { sender_name: m.senderName } : {}),
       time: new Date(m.timestamp * 1000).toISOString(),
       received: new Date(this.nextReceivedMs()).toISOString(),
       text: m.text,

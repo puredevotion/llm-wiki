@@ -7,6 +7,8 @@ export interface InboundMessage {
   chat: string;
   /** Sender JID (differs from chat in groups). */
   sender: string;
+  /** The name the sender set for themselves in WhatsApp (pushName); untrusted, may be absent. */
+  senderName?: string;
   /** Unix time in seconds. */
   timestamp: number;
   text: string;

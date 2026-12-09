@@ -265,6 +265,16 @@ describe("Bridge messages", () => {
     expect(bridge.messages({})[1]).toMatchObject({ id: "n", text: "meet at 5", edit_of: "o" });
   });
 
+  it("stores the sender name next to the message", async () => {
+    const { sock, bridge } = setup({ buffer: 10 });
+    await bridge.start();
+    sock.events.onMessage(msg({ id: "n1", senderName: "Jaap" }));
+    sock.events.onMessage(msg({ id: "n2" }));
+    const out = bridge.messages({});
+    expect(out.find((m) => m.id === "n1")?.sender_name).toBe("Jaap");
+    expect(out.find((m) => m.id === "n2")).not.toHaveProperty("sender_name");
+  });
+
   it("drops the edit marker unless the original is from the same sender in the same chat", async () => {
     const group = "120363000000000000@g.us";
     const { sock, bridge } = setup({ buffer: 10 });

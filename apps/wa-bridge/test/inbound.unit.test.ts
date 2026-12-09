@@ -28,6 +28,14 @@ describe("toInbound", () => {
     expect(toInbound(m, "notify", NOW)?.sender).toBe("31612345678@s.whatsapp.net");
   });
 
+  it("passes the sender's pushName on, trimmed and stripped of control characters", () => {
+    const m = msg({ pushName: "  Jaap\u0000 de\nVries  " });
+    expect(toInbound(m, "notify", NOW)?.senderName).toBe("Jaap de Vries");
+    expect(toInbound(msg({ pushName: "   " }), "notify", NOW)).not.toHaveProperty("senderName");
+    expect(toInbound(msg(), "notify", NOW)).not.toHaveProperty("senderName");
+    expect(toInbound(msg({ pushName: "x".repeat(500) }), "notify", NOW)?.senderName).toHaveLength(100);
+  });
+
   it("accepts messages delivered from the offline queue (append)", () => {
     // Baileys upserts messages that arrived while the bridge was offline with type "append"
     // and has already sent the delivery receipt, so WhatsApp never sends them again.

@@ -127,7 +127,7 @@ func (p *ContactPoller) pollWhatsApp(ctx context.Context) {
 		msgs := make([]*domain.Message, 0, len(in.Messages))
 		for _, m := range in.Messages {
 			dm := FromWhatsApp(m.Message, p.owner)
-			actorID, _ := p.contacts.ObserveActor(ctx, "whatsapp", dm.Sender, "")
+			actorID, _ := p.contacts.ObserveActor(ctx, "whatsapp", dm.Sender, m.SenderName)
 			dm.SenderActorID = actorID
 			msgs = append(msgs, dm)
 			if m.Received.After(newest) {
